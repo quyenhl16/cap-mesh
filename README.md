@@ -1,5 +1,8 @@
 # CapMesh
 
+Startup binary download configuration for development is documented in
+[docs/startup-binary-download.md](docs/startup-binary-download.md).
+
 Hướng dẫn cài đặt Kubernetes, cấu hình client và sử dụng đầy đủ CLI xem tại
 [user_guide.md](user_guide.md).
 

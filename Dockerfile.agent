@@ -8,12 +8,17 @@ COPY api/ ./api/
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 RUN CGO_ENABLED=0 go build -mod=vendor -trimpath -ldflags="-s -w" -o /out/capmesh-agent ./cmd/capmesh-agent
+RUN CGO_ENABLED=0 go build -mod=vendor -trimpath -ldflags="-s -w" -o /out/capmesh-launcher ./cmd/capmesh-launcher \
+    && mkdir -p /out/runtime-bin
 
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends dumpcap iproute2 ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/capmesh-agent /usr/local/bin/capmesh-agent
+COPY --from=build /out/capmesh-launcher /usr/local/bin/capmesh-launcher
+COPY --from=build /out/runtime-bin /run/capmesh/bin
+ENV CAPMESH_EMBEDDED_BINARY=/usr/local/bin/capmesh-agent
 COPY VERSION /app/VERSION
 EXPOSE 19091
-ENTRYPOINT ["/usr/local/bin/capmesh-agent"]
+ENTRYPOINT ["/usr/local/bin/capmesh-launcher"]

@@ -3,6 +3,12 @@ kind: ConfigMap
 metadata:
   name: capmesh-config
 data:
+  # Empty URLs run the embedded binary. Set each URL for startup downloads.
+  # Example: http://192.168.5.90:20200/capmesh-agent
+  CAPMESH_AGENT_BINARY_URL: ""
+  CAPMESH_SERVER_BINARY_URL: ""
+  CAPMESH_BINARY_CONNECT_TIMEOUT: 2s
+  CAPMESH_BINARY_DOWNLOAD_TIMEOUT: 15s
   # Server
   CAPMESH_SERVER_LISTEN: ":18443"
   CAPMESH_SERVER_METRICS_LISTEN: ":19090"

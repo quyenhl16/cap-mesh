@@ -12,8 +12,17 @@ COPY internal/ ./internal/
 RUN CGO_ENABLED=0 go build -mod=vendor -trimpath \
     -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${GIT_COMMIT}" \
     -o /out/capmesh-benchmark ./cmd/capmesh-benchmark
+RUN CGO_ENABLED=0 go build -mod=vendor -trimpath -ldflags="-s -w" -o /out/capmesh-launcher ./cmd/capmesh-launcher \
+    && mkdir -p /out/runtime-bin
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM debian:bookworm-slim AS runtime
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/capmesh-benchmark /usr/local/bin/capmesh-benchmark
+COPY --from=build /out/capmesh-launcher /usr/local/bin/capmesh-launcher
+COPY --from=build --chown=65532:65532 /out/runtime-bin /run/capmesh/bin
+ENV CAPMESH_EMBEDDED_BINARY=/usr/local/bin/capmesh-benchmark
 COPY benchmarks/scenarios/ /benchmarks/scenarios/
-ENTRYPOINT ["/usr/local/bin/capmesh-benchmark"]
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/capmesh-launcher"]

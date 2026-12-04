@@ -17,6 +17,7 @@ spec:
     spec:
       restartPolicy: Never
       securityContext:
+        fsGroup: 65532
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
@@ -35,6 +36,9 @@ spec:
           image: capmesh-benchmark:latest
           imagePullPolicy: IfNotPresent
           env:
+            # Set to http://192.168.5.90:20200/capmesh-benchmark to enable.
+            - name: CAPMESH_BINARY_URL
+              value: ""
             - name: CAPMESH_BENCHMARK_NODE_NAME
               valueFrom:
                 fieldRef:
@@ -59,6 +63,8 @@ spec:
             limits:
               memory: 1Gi
           volumeMounts:
+            - name: runtime-bin
+              mountPath: /run/capmesh
             - name: tls
               mountPath: /var/run/capmesh/tls
               readOnly: true
@@ -66,6 +72,8 @@ spec:
               mountPath: /var/run/capmesh/auth
               readOnly: true
       volumes:
+        - name: runtime-bin
+          emptyDir: {}
         - name: tls
           secret:
             secretName: capmesh-tls

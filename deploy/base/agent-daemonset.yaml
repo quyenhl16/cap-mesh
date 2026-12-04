@@ -22,6 +22,12 @@ spec:
             - configMapRef:
                 name: capmesh-config
           env:
+            - name: CAPMESH_BINARY_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: capmesh-config
+                  key: CAPMESH_AGENT_BINARY_URL
+                  optional: true
             - name: NODE_NAME
               valueFrom:
                 fieldRef:
@@ -48,10 +54,14 @@ spec:
             limits:
               memory: 1Gi
           volumeMounts:
+            - name: runtime-bin
+              mountPath: /run/capmesh
             - name: tls
               mountPath: /var/run/capmesh/tls
               readOnly: true
       volumes:
+        - name: runtime-bin
+          emptyDir: {}
         - name: tls
           secret:
             secretName: capmesh-tls
