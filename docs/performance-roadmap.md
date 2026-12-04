@@ -144,8 +144,11 @@ AF_PACKET là bước đơn giản hơn.
 
 ## Giai đoạn 3 — Packed transport protocol v2
 
+Plan triển khai chi tiết và checklist nghiệm thu:
+[`phase-3-packed-transport-plan.md`](phase-3-packed-transport-plan.md).
+
 Thay repeated protobuf object cho từng packet bằng một payload liên tục và các mảng
-metadata/offset:
+metadata. Offset được tính từ captured lengths; link type dùng chung cho batch:
 
 ```protobuf
 message PackedPacketBatch {
@@ -155,8 +158,10 @@ message PackedPacketBatch {
   repeated int64 timestamp_ns = 4;
   repeated uint32 captured_lengths = 5;
   repeated uint32 original_lengths = 6;
-  repeated uint32 offsets = 7;
+  uint32 link_type = 7;
   bytes payload = 8;
+  repeated uint64 sequence_numbers = 9;
+  CaptureSource source = 10;
 }
 ```
 
@@ -168,6 +173,9 @@ message PackedPacketBatch {
 - Benchmark allocation, encoded size và gRPC latency.
 
 ## Giai đoạn 4 — Tách control plane và data plane
+
+Plan triển khai chi tiết, vòng đời stream và checklist nghiệm thu:
+[`phase-4-control-data-plan.md`](phase-4-control-data-plan.md).
 
 Tách traffic điều khiển khỏi packet traffic:
 
@@ -186,6 +194,10 @@ Khi cần, mở nhiều data lane theo interface hoặc receive queue. Tiếp t�
 trước; chỉ đánh giá protocol khác khi gRPC tuning không đạt mục tiêu.
 
 ## Giai đoạn 5 — Storage pipeline
+
+Plan triển khai local recording (5A) và archive tùy chọn (5B), durability/quota
+và checklist nghiệm thu:
+[`phase-5-storage-pipeline-plan.md`](phase-5-storage-pipeline-plan.md).
 
 Biến recorder thành local spool:
 
@@ -214,6 +226,10 @@ Không được âm thầm ghi đè hoặc xóa dữ liệu.
 
 ## Giai đoạn 6 — Horizontal scaling và HA
 
+Plan triển khai harness một control/ingest (6A0), scale-out (6A), ownership/fencing,
+agent/client routing và cổng HA riêng (6B):
+[`phase-6-horizontal-scaling-ha-plan.md`](phase-6-horizontal-scaling-ha-plan.md).
+
 Kiến trúc mục tiêu:
 
 ```text
@@ -227,11 +243,21 @@ Agent nodes → Ingest-1  Ingest-2  Ingest-3
 ### Nguyên tắc
 
 - Một session thuộc về đúng một ingest server.
-- Route bằng consistent hashing theo `session_id`.
-- PostgreSQL hoặc Redis chỉ lưu metadata/control state.
+- Placement ưu tiên capacity/admission, hash `session_id` làm tie-break; assignment
+  persist trong DB mới là authority, scale-up không tự remap session đang chạy.
+- Chọn PostgreSQL cho metadata/control state, revision/CAS và durable intent;
+  không thêm Redis backend song song trong bản đầu.
 - Packet data không đi qua database.
 - File segment lưu ở object storage khi cần HA.
-- Client được redirect hoặc proxy tới ingest server sở hữu session.
+- Agent data và client live stream đi trực tiếp ingest owner; 6A yêu cầu client
+  trong cluster hoặc có route TLS tới từng ingest, không hỗ trợ một port-forward
+  duy nhất. Client-only gateway là scope mở rộng nếu có nhu cầu/benchmark riêng.
+- 6A dùng một active control writer; 6B thêm active/standby và dependency HA đã
+  kiểm chứng. Member heartbeat không phải quyền takeover; replacement cần fence
+  proof. Taint Kubernetes không thay xác minh process/node cũ đã dừng.
+
+Trước integration phải có capacity/SLO một server, workload nhiều session thực
+tế và headroom đã chốt; không phân tán chỉ vì đã hoàn thành các file plan.
 
 Không triển khai active-active cho cùng một session ở bước đầu.
 
