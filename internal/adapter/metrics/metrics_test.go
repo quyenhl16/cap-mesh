@@ -85,6 +85,26 @@ func TestAgentMetricsExposeAFPacketSignals(t *testing.T) {
 	assertMetricValue(t, registry, "capmesh_agent_afpacket_ring_bytes", 0)
 }
 
+func TestAgentMetricsExposeDumpcapChildAccounting(t *testing.T) {
+	registry := prometheus.NewRegistry()
+	metrics := NewAgent(registry, &stubReporter{})
+
+	assertMetricValue(t, registry, "capmesh_agent_dumpcap_active", 0)
+	assertMetricValue(t, registry, "capmesh_agent_dumpcap_child_cpu_seconds_total", 0)
+
+	metrics.DumpcapStarted()
+	assertMetricValue(t, registry, "capmesh_agent_dumpcap_active", 1)
+
+	metrics.DumpcapExited(1.25)
+	assertMetricValue(t, registry, "capmesh_agent_dumpcap_active", 0)
+	assertMetricValue(t, registry, "capmesh_agent_dumpcap_child_cpu_seconds_total", 1.25)
+
+	metrics.DumpcapStarted()
+	metrics.DumpcapExited(0.5)
+	assertMetricValue(t, registry, "capmesh_agent_dumpcap_active", 0)
+	assertMetricValue(t, registry, "capmesh_agent_dumpcap_child_cpu_seconds_total", 1.75)
+}
+
 type stubReporter struct{}
 
 func (*stubReporter) SendBatch(context.Context, domain.PacketBatch) error { return nil }

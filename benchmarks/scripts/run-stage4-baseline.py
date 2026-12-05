@@ -4,7 +4,7 @@ import copy
 import json
 import pathlib
 import time
-from lab_evidence import Collector, load_provenance, save
+from lab_evidence import Collector, DEFAULT_TRIANGLE_FLOOR_SECONDS, MidRunRingSampler, load_provenance, save
 
 
 def main():
@@ -21,6 +21,9 @@ def main():
     parser.add_argument("--duration-seconds", type=int, default=30)
     parser.add_argument("--packet-rate", type=int, default=1000)
     parser.add_argument("--interface", action="append", default=[])
+    parser.add_argument("--node-ssh-target", help="optional read-only SSH target for capture node ksoftirqd/* stats")
+    parser.add_argument("--redact-map", help="optional 1-to-1 redaction map applied before SHA256SUMS")
+    parser.add_argument("--triangle-floor", type=float, default=DEFAULT_TRIANGLE_FLOOR_SECONDS)
     options = parser.parse_args()
     if min(options.trials, options.duration_seconds, options.packet_rate) < 1 or options.packet_rate * options.duration_seconds > 10000000:
         parser.error("positive trials/duration/rate, at most 10M packets")
@@ -30,7 +33,10 @@ def main():
         parser.error("output must be empty; use a new prefix for new Jobs")
     frozen = load_provenance(options.provenance)
     collector = Collector(options.namespace, options.capture_node, options.runner_node, options.expected_engine,
-                          options.provenance, options.interface)
+                          options.provenance, options.interface,
+                          node_ssh_target=options.node_ssh_target,
+                          redact_map=options.redact_map,
+                          triangle_floor=options.triangle_floor)
     ns = ["-n", options.namespace]
     template = collector.get("deployment", "capmesh-benchmark-receiver", options.namespace)["spec"]["template"]["spec"]
     rows = []
@@ -81,9 +87,15 @@ def main():
                     "template":{"metadata":{"labels":{"app.kubernetes.io/name":"capmesh-benchmark","app.kubernetes.io/component":"runner"}},"spec":spec}}}
             save(evidence / "job.json", manifest)
             result_files = []
+            ring_sampler = None
+            mid_run_rings = None
             try:
                 # Only this driver creates Jobs. Collector itself is read-only.
                 import subprocess
+                agent_pod = state.get("targets", {}).get("agent", {}).get("name")
+                if not capture_off and options.expected_engine == "afpacket" and agent_pod:
+                    ring_sampler = MidRunRingSampler(collector, agent_pod, interval_seconds=1.0)
+                    ring_sampler.start()
                 subprocess.check_output(["kubectl"]+ns+["create","-f","-"],input=json.dumps(manifest),universal_newlines=True,stderr=subprocess.STDOUT,timeout=30)
                 deadline = time.monotonic()+options.duration_seconds+210
                 while True:
@@ -93,6 +105,9 @@ def main():
                     if time.monotonic()>deadline:
                         raise ValueError("Job deadline exceeded")
                     time.sleep(2)
+                if ring_sampler is not None:
+                    mid_run_rings = ring_sampler.stop_and_summary()
+                    ring_sampler = None
                 logs = collector.command(ns+["logs","job/"+name])
                 (evidence/"runner.log").write_text(logs,encoding="utf-8")
                 save(evidence/"runner-pods.json", json.loads(collector.command(ns+["get","pods","-l","job-name="+name,"-o","json"])))
@@ -112,7 +127,12 @@ def main():
                 row.update(status="INVALID",error=str(error))
                 raise
             finally:
-                report=collector.after(evidence,result_files)
+                if ring_sampler is not None:
+                    mid_run_rings = ring_sampler.stop_and_summary()
+                if mid_run_rings is not None:
+                    report=collector.after(evidence,result_files,mid_run_rings=mid_run_rings)
+                else:
+                    report=collector.after(evidence,result_files)
                 row["evidenceStatus"]=report["status"]
                 save(root/"summary.json",rows)
             if report["status"]!="VERIFIED":

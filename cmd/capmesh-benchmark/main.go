@@ -22,11 +22,23 @@ var (
 	gitCommit = "unknown"
 )
 
+type exitError struct {
+	code int
+	err  error
+}
+
+func (e exitError) Error() string { return e.err.Error() }
+func (e exitError) Unwrap() error { return e.err }
+
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	if err := execute(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
+		var coded exitError
+		if errors.As(err, &coded) {
+			os.Exit(coded.code)
+		}
 		os.Exit(1)
 	}
 }
@@ -43,6 +55,10 @@ func execute(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return runBenchmark(ctx, args[1:], stdout, stderr)
 	case "compare":
 		return runCompare(args[1:], stdout, stderr)
+	case "verify-pcap":
+		return runVerifyPCAP(args[1:], stdout, stderr)
+	case "redact-pcap":
+		return runRedactPCAP(args[1:], stdout, stderr)
 	case "version":
 		fmt.Fprintf(stdout, "capmesh-benchmark %s (%s)\n", version, gitCommit)
 		return nil
@@ -97,6 +113,7 @@ func runBenchmark(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	subscriberReadDelay := flags.Duration("subscriber-read-delay", 0, "lab delay before each gRPC Recv during measured traffic; released before drain")
 	independentSubscribers := flags.Bool("independent-subscribers", false, "use a separate gRPC connection per subscriber")
 	requireIsolatedServer := flags.Bool("require-isolated-server", false, "reject other active sessions before capture, before measurement and after drain")
+	subscriberPCAPNGDir := flags.String("subscriber-pcapng-dir", "", "optional directory to write per-subscriber PCAPNG artifacts (marks result as artifactRun=true)")
 	snaplen := flags.Uint("snaplen", 65535, "capture snapshot length")
 	reorderWindow := flags.Duration("reorder-window", 300*time.Millisecond, "server reorder window")
 	maxLossPercent := flags.Float64("max-loss-percent", 0.1, "maximum allowed packet loss percentage")
@@ -170,6 +187,7 @@ func runBenchmark(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		PacketSize: *packetSize, PacketRate: *packetRate, Duration: *duration,
 		Warmup: *warmup, Settle: *settle, Drain: *drain, Subscribers: *subscribers,
 		SlowSubscriber: *slowSubscriber, SubscriberReadDelay: *subscriberReadDelay, IndependentSubscribers: *independentSubscribers, RequireIsolatedServer: *requireIsolatedServer,
+		SubscriberPCAPNGDir: *subscriberPCAPNGDir,
 		Snaplen: uint32(*snaplen), ReorderWindow: *reorderWindow,
 		MaxLossPercent: *maxLossPercent, MaxP99Latency: *maxP99Latency,
 		Insecure: *insecure, CAFile: *caFile, TLSServerName: *tlsServerName, Token: *token,
@@ -292,11 +310,116 @@ func runCompare(args []string, stdout, stderr io.Writer) error {
 	return nil
 }
 
+func runVerifyPCAP(args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("verify-pcap", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	filePath := flags.String("file", "", "PCAP or PCAPNG capture file")
+	receiverPath := flags.String("receiver", "", "receiver snapshot JSON or benchmark result JSON")
+	livePath := flags.String("live", "", "optional live benchmark result JSON for 1:1 subscriber cross-check")
+	subscriberIndex := flags.Int("subscriber-index", 0, "subscriber index in --live result")
+	sent := flags.Uint64("sent", 0, "sent packet count (defaults to receiver registration.expected)")
+	runIDHex := flags.String("run-id", "", "optional expected run ID in hex")
+	ifaceFilter := flags.String("interface", "", "optional PCAPNG interface name or substring filter")
+	matchMode := flags.String("match", benchmark.MatchStrict, "packet matching mode: strict or scan")
+	failOnRuleMismatch := flags.Bool("fail-on-rule-mismatch", false, "exit 1 if scanOnly > 0 or strictOnly > 0")
+	outputPath := flags.String("output", "", "optional JSON output path")
+	if err := flags.Parse(args); err != nil {
+		return exitError{code: 2, err: err}
+	}
+	if flags.NArg() != 0 {
+		return exitError{code: 2, err: fmt.Errorf("unexpected verify-pcap arguments: %s", strings.Join(flags.Args(), " "))}
+	}
+	res, err := benchmark.VerifyPCAP(benchmark.VerifyPCAPConfig{
+		File:            *filePath,
+		ReceiverPath:    *receiverPath,
+		LivePath:        *livePath,
+		SubscriberIndex: *subscriberIndex,
+		Sent:            *sent,
+		RunIDHex:        *runIDHex,
+		InterfaceFilter: *ifaceFilter,
+		MatchMode:       *matchMode,
+	})
+	encoded, marshalErr := json.MarshalIndent(res, "", "  ")
+	if marshalErr == nil {
+		encoded = append(encoded, '\n')
+		if *outputPath != "" {
+			if wErr := os.WriteFile(*outputPath, encoded, 0o644); wErr != nil {
+				return exitError{code: 2, err: fmt.Errorf("write verify output: %w", wErr)}
+			}
+		} else {
+			_, _ = stdout.Write(encoded)
+		}
+	}
+	if err != nil || res.Validity != "complete" {
+		if err == nil {
+			err = errors.New("verification incomplete")
+		}
+		return exitError{code: 2, err: err}
+	}
+	if res.ScanOnly > 0 || res.StrictOnly > 0 {
+		fmt.Fprintf(stderr, "warning: rule mismatch detected (scanOnly=%d strictOnly=%d)\n", res.ScanOnly, res.StrictOnly)
+		if *failOnRuleMismatch {
+			return exitError{code: 1, err: fmt.Errorf("rule mismatch: scanOnly=%d strictOnly=%d", res.ScanOnly, res.StrictOnly)}
+		}
+	}
+	if res.LiveComparison != nil && !res.LiveComparison.Match {
+		return exitError{code: 1, err: fmt.Errorf("live subscriber %d mismatch: onlyInLive=%d onlyInPcap=%d evidenceMatch=%t",
+			res.LiveComparison.SubscriberIndex, res.LiveComparison.OnlyInLive, res.LiveComparison.OnlyInPCAP, res.LiveComparison.EvidenceMatch)}
+	}
+	return nil
+}
+
+func runRedactPCAP(args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("redact-pcap", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	inputPath := flags.String("input", "", "input PCAP/PCAPNG file (or file/directory for --audit)")
+	outputPath := flags.String("output", "", "output redacted PCAP/PCAPNG file")
+	mapPath := flags.String("redact-map", "", "JSON redaction map file")
+	dropUnknown := flags.Bool("drop-unknown", false, "drop unhandled packets and strip unsafe PCAPNG blocks/options instead of failing closed")
+	auditMode := flags.Bool("audit", false, "audit raw bytes and headers of --input for any leaked map values (exits 0 only on 0 hits)")
+	if err := flags.Parse(args); err != nil {
+		return exitError{code: 2, err: err}
+	}
+	if flags.NArg() != 0 {
+		return exitError{code: 2, err: fmt.Errorf("unexpected redact-pcap arguments: %s", strings.Join(flags.Args(), " "))}
+	}
+	if *auditMode {
+		if *inputPath == "" || *mapPath == "" {
+			return exitError{code: 2, err: errors.New("--audit requires --input and --redact-map")}
+		}
+		res, err := benchmark.AuditPath(*mapPath, *inputPath)
+		if err != nil {
+			return exitError{code: 2, err: err}
+		}
+		encoded, _ := json.MarshalIndent(res, "", "  ")
+		_, _ = stdout.Write(append(encoded, '\n'))
+		if len(res.Hits) > 0 {
+			return exitError{code: 1, err: fmt.Errorf("redaction audit found %d leaked pattern(s)", len(res.Hits))}
+		}
+		return nil
+	}
+	report, err := benchmark.RedactPCAP(benchmark.RedactPCAPConfig{
+		InputPath:   *inputPath,
+		OutputPath:  *outputPath,
+		MapPath:     *mapPath,
+		DropUnknown: *dropUnknown,
+	})
+	if err != nil {
+		return exitError{code: 2, err: err}
+	}
+	encoded, _ := json.MarshalIndent(report, "", "  ")
+	_, _ = stdout.Write(append(encoded, '\n'))
+	return nil
+}
+
 func printUsage(output io.Writer) {
 	fmt.Fprintln(output, `Usage:
   capmesh-benchmark receiver [flags]
   capmesh-benchmark run [flags]
   capmesh-benchmark compare --base FILE --candidate FILE
+  capmesh-benchmark verify-pcap --file CAPTURE --receiver SNAPSHOT_OR_RESULT [flags]
+  capmesh-benchmark redact-pcap --input IN --output OUT --redact-map MAP [--drop-unknown]
+  capmesh-benchmark redact-pcap --audit --input PATH --redact-map MAP
   capmesh-benchmark version`)
 }
 

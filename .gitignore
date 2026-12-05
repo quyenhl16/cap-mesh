@@ -3,7 +3,10 @@
 /bin/
 /data/captures/
 *.pcap
+!/internal/benchmark/testdata/*.pcap
 *.pcapng
 coverage.out
 /docs/server-access.local.md
+/benchmarks/redact-map.local.json
+*.local.json
 /benchmarks/scripts/__pycache__/

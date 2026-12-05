@@ -9,6 +9,8 @@ import (
 	"io"
 	"math"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,7 +18,9 @@ import (
 	"time"
 
 	capmeshv1 "github.com/quyenhl16/cap-mesh/api/capmesh/v1"
+	"github.com/quyenhl16/cap-mesh/internal/adapter/grpcapi"
 	"github.com/quyenhl16/cap-mesh/internal/adapter/grpcclient"
+	"github.com/quyenhl16/cap-mesh/internal/adapter/pcapng"
 	"google.golang.org/grpc"
 )
 
@@ -50,6 +54,7 @@ type RunConfig struct {
 	SubscriberReadDelay    time.Duration
 	IndependentSubscribers bool
 	RequireIsolatedServer  bool
+	SubscriberPCAPNGDir    string
 	Snaplen                uint32
 	ReorderWindow          time.Duration
 	MaxLossPercent         float64
@@ -82,6 +87,8 @@ func (c RunConfig) validate() error {
 		return errors.New("subscriber pacing requires capture, at least two independent subscribers and a valid slow subscriber index")
 	case c.RequireIsolatedServer && c.CaptureDisabled:
 		return errors.New("server isolation requires capture")
+	case c.SubscriberPCAPNGDir != "" && c.CaptureDisabled:
+		return errors.New("subscriber PCAPNG recording requires capture")
 	case !c.CaptureDisabled && (c.Snaplen < uint32(c.PacketSize) || c.Snaplen > 65535):
 		return errors.New("snaplen must cover the packet and not exceed 65535")
 	case c.ReorderWindow < 0 || c.ReorderWindow > 5*time.Second:
@@ -202,6 +209,29 @@ func (capture *captureRun) subscribe(ctx context.Context, c RunConfig, runID uin
 	if index == c.SlowSubscriber {
 		reader.result.ReadDelay = c.SubscriberReadDelay
 	}
+	var pcapFile *os.File
+	var pcapWriter *pcapng.Writer
+	if c.SubscriberPCAPNGDir != "" {
+		if err := os.MkdirAll(c.SubscriberPCAPNGDir, 0o755); err != nil {
+			cancel()
+			if ownConnection != nil {
+				_ = ownConnection.Close()
+			}
+			return fmt.Errorf("create subscriber pcapng dir: %w", err)
+		}
+		targetPath := filepath.Join(c.SubscriberPCAPNGDir, fmt.Sprintf("sub-%d.pcapng", index))
+		file, err := os.Create(targetPath)
+		if err != nil {
+			cancel()
+			if ownConnection != nil {
+				_ = ownConnection.Close()
+			}
+			return fmt.Errorf("create subscriber pcapng %s: %w", targetPath, err)
+		}
+		pcapFile = file
+		pcapWriter = pcapng.NewWriter(file, 256, 50*time.Millisecond)
+		reader.result.PCAPNGFile = targetPath
+	}
 	capture.readers = append(capture.readers, reader)
 	go func() {
 		defer close(reader.done)
@@ -209,6 +239,24 @@ func (capture *captureRun) subscribe(ctx context.Context, c RunConfig, runID uin
 		if ownConnection != nil {
 			defer ownConnection.Close()
 		}
+		closePCAPNG := func() {
+			if pcapFile == nil {
+				return
+			}
+			flushErr := pcapWriter.Flush()
+			bytesWritten := pcapWriter.BytesWritten()
+			closeErr := pcapFile.Close()
+			pcapFile = nil
+			reader.result.PCAPNGBytes = bytesWritten
+			if err := errors.Join(flushErr, closeErr); err != nil {
+				reader.result.Status = "error"
+				if reader.result.Error != "" {
+					reader.result.Error += "; "
+				}
+				reader.result.Error += "close pcapng: " + err.Error()
+			}
+		}
+		defer closePCAPNG()
 		for {
 			if reader.result.ReadDelay > 0 && capture.pacing.Load() {
 				reader.result.DelayedReads++
@@ -237,6 +285,14 @@ func (capture *captureRun) subscribe(ctx context.Context, c RunConfig, runID uin
 			}
 			receivedAt := time.Now()
 			reader.result.BatchesReceived++
+			if pcapWriter != nil {
+				if err := pcapWriter.WriteBatch(grpcapi.PacketBatchFromProto(batch)); err != nil {
+					reader.result.Status = "error"
+					reader.result.Error = "write pcapng: " + err.Error()
+					reader.result.EndedAt = time.Now().Format(time.RFC3339Nano)
+					return
+				}
+			}
 			for _, packet := range batch.GetPackets() {
 				analyzer.Observe(packet.GetData(), receivedAt)
 			}
@@ -390,6 +446,8 @@ func runWithGenerator(ctx context.Context, c RunConfig, generate func(context.Co
 	result.Config.SubscriberReadDelay = c.SubscriberReadDelay
 	result.Config.IndependentSubscribers = c.IndependentSubscribers
 	result.Config.RequireIsolatedServer = c.RequireIsolatedServer
+	result.Config.SubscriberPCAPNGDir = c.SubscriberPCAPNGDir
+	result.ArtifactRun = c.SubscriberPCAPNGDir != ""
 	result.Environment.RunnerNode = c.RunnerNode
 	var ready ReceiverSnapshot
 	fmt.Fprintf(progress, "run=%s registering receiver %s\n", result.RunID, c.ReceiverControl)

@@ -35,6 +35,8 @@ type SubscriberResult struct {
 	UnknownRun      uint64        `json:"unknownRun"`
 	Malformed       uint64        `json:"malformed"`
 	OutOfRange      uint64        `json:"outOfRange"`
+	PCAPNGFile      string        `json:"pcapngFile,omitempty"`
+	PCAPNGBytes     int64         `json:"pcapngBytes,omitempty"`
 	Evidence        *Evidence     `json:"evidence,omitempty"`
 }
 

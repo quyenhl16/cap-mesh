@@ -46,6 +46,7 @@ type ResultConfig struct {
 	SubscriberReadDelay    time.Duration `json:"subscriberReadDelay,omitempty"`
 	IndependentSubscribers bool          `json:"independentSubscribers,omitempty"`
 	RequireIsolatedServer  bool          `json:"requireIsolatedServer,omitempty"`
+	SubscriberPCAPNGDir    string        `json:"subscriberPcapngDir,omitempty"`
 	Snaplen                uint32        `json:"snaplen"`
 	ReorderWindow          time.Duration `json:"reorderWindow"`
 	MaxLossPercent         float64       `json:"maxLossPercent"`
@@ -80,6 +81,7 @@ type DeliveryMetrics struct {
 }
 
 type Result struct {
+	ArtifactRun                bool               `json:"artifactRun,omitempty"`
 	Validity                   string             `json:"validity,omitempty"`
 	Issues                     []string           `json:"issues,omitempty"`
 	SessionID                  string             `json:"sessionId,omitempty"`
@@ -299,6 +301,9 @@ func ValidateComparable(base, candidate Result) error {
 		if a.RequestedReadBuffer != b.RequestedReadBuffer || a.ReadDelay != b.ReadDelay {
 			return errors.New("results use different receiver buffer or pacing configurations")
 		}
+	}
+	if base.ArtifactRun || candidate.ArtifactRun {
+		return errors.New("artifact runs with subscriber PCAPNG recording cannot be used for performance comparison")
 	}
 	if base.Config.CaptureDisabled || candidate.Config.CaptureDisabled {
 		return errors.New("capture-disabled results cannot use the legacy subscriber comparison")

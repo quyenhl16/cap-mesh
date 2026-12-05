@@ -41,6 +41,8 @@ type Agent struct {
 	afpacketPolls       prometheus.Counter
 	afpacketRingBytes       prometheus.Gauge
 	afpacketActiveRings     prometheus.Gauge
+	dumpcapChildCPU         prometheus.Counter
+	dumpcapActive           prometheus.Gauge
 	transportProtocol       *prometheus.GaugeVec
 	transportSelections     *prometheus.CounterVec
 	transportBatches        *prometheus.CounterVec
@@ -85,6 +87,8 @@ func NewAgent(registerer prometheus.Registerer, inner ports.AgentReporter) *Agen
 		afpacketPolls:       prometheus.NewCounter(prometheus.CounterOpts{Name: "capmesh_agent_afpacket_polls_total", Help: "Blocking poll calls made by AF_PACKET readers."}),
 		afpacketRingBytes:       prometheus.NewGauge(prometheus.GaugeOpts{Name: "capmesh_agent_afpacket_ring_bytes", Help: "Total mmap ring bytes held by active AF_PACKET captures."}),
 		afpacketActiveRings:     prometheus.NewGauge(prometheus.GaugeOpts{Name: "capmesh_agent_afpacket_active_rings", Help: "Number of active AF_PACKET mmap rings."}),
+		dumpcapChildCPU:         prometheus.NewCounter(prometheus.CounterOpts{Name: "capmesh_agent_dumpcap_child_cpu_seconds_total", Help: "Cumulative user and system CPU seconds consumed by reaped dumpcap child processes."}),
+		dumpcapActive:           prometheus.NewGauge(prometheus.GaugeOpts{Name: "capmesh_agent_dumpcap_active", Help: "Number of running dumpcap child processes awaiting reap and CPU accounting."}),
 		transportProtocol:       prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "capmesh_agent_transport_protocol", Help: "Active agent transport protocol (1 when active, 0 otherwise)."}, []string{"protocol"}),
 		transportSelections:     prometheus.NewCounterVec(prometheus.CounterOpts{Name: "capmesh_agent_transport_selections_total", Help: "Agent transport protocol selections by protocol."}, []string{"protocol"}),
 		transportBatches:        prometheus.NewCounterVec(prometheus.CounterOpts{Name: "capmesh_agent_transport_batches_sent_total", Help: "Packet batches sent on the agent gRPC stream by transport protocol."}, []string{"protocol"}),
@@ -96,7 +100,7 @@ func NewAgent(registerer prometheus.Registerer, inner ports.AgentReporter) *Agen
 		transportDroppedPackets: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "capmesh_agent_transport_dropped_packets_total", Help: "Agent packets dropped or uncertain due to transport errors by reason."}, []string{"reason"}),
 		transportSourceFailures: prometheus.NewCounter(prometheus.CounterOpts{Name: "capmesh_agent_transport_source_failures_total", Help: "Capture sources failed due to local sender encoding or limit errors."}),
 	}
-	registerer.MustRegister(a.captured, a.dropped, a.captureErrors, a.captureQueueDepth, a.captureQueueCap, a.sent, a.batches, a.batchPackets, a.batchBytes, a.batchAge, a.batchFlushes, a.streamErrors, a.streamReconnects, a.transportDuration, a.transportMessages, a.capturedBytes, a.outboundQueueDepth, a.outboundQueueCap, a.outboundOverflows, a.outboundDropped, a.outboundDisconnects, a.captureEngines, a.captureFallbacks, a.afpacketPackets, a.afpacketDrops, a.afpacketFreezes, a.afpacketPolls, a.afpacketRingBytes, a.afpacketActiveRings, a.transportProtocol, a.transportSelections, a.transportBatches, a.transportPackets, a.transportPackDuration, a.transportEncodedBytes, a.transportErrors, a.transportDroppedBatches, a.transportDroppedPackets, a.transportSourceFailures)
+	registerer.MustRegister(a.captured, a.dropped, a.captureErrors, a.captureQueueDepth, a.captureQueueCap, a.sent, a.batches, a.batchPackets, a.batchBytes, a.batchAge, a.batchFlushes, a.streamErrors, a.streamReconnects, a.transportDuration, a.transportMessages, a.capturedBytes, a.outboundQueueDepth, a.outboundQueueCap, a.outboundOverflows, a.outboundDropped, a.outboundDisconnects, a.captureEngines, a.captureFallbacks, a.afpacketPackets, a.afpacketDrops, a.afpacketFreezes, a.afpacketPolls, a.afpacketRingBytes, a.afpacketActiveRings, a.dumpcapChildCPU, a.dumpcapActive, a.transportProtocol, a.transportSelections, a.transportBatches, a.transportPackets, a.transportPackDuration, a.transportEncodedBytes, a.transportErrors, a.transportDroppedBatches, a.transportDroppedPackets, a.transportSourceFailures)
 	return a
 }
 
@@ -233,6 +237,20 @@ func (a *Agent) ObserveAFPacketStats(packets, drops, freezes, polls uint64) {
 	a.dropped.Add(float64(drops))
 	a.afpacketFreezes.Add(float64(freezes))
 	a.afpacketPolls.Add(float64(polls))
+}
+
+func (a *Agent) DumpcapStarted() {
+	a.dumpcapActive.Inc()
+}
+
+// DumpcapExited records child CPU time BEFORE decrementing dumpcapActive so
+// any scraper observing capmesh_agent_dumpcap_active == 0 is guaranteed to see
+// the reaped process CPU already accounted in dumpcap_child_cpu_seconds_total.
+func (a *Agent) DumpcapExited(cpuSeconds float64) {
+	if cpuSeconds > 0 {
+		a.dumpcapChildCPU.Add(cpuSeconds)
+	}
+	a.dumpcapActive.Dec()
 }
 
 type CaptureEngine struct {

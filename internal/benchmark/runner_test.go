@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -29,8 +30,9 @@ type benchmarkTestServer struct {
 	badSnapshot bool
 	noHeader    bool
 	created     bool
-	otherActive bool
-	peers       []string
+	otherActive  bool
+	wrapEthernet bool
+	peers        []string
 }
 
 func (s *benchmarkTestServer) CreateSession(context.Context, *capmeshv1.CreateSessionRequest) (*capmeshv1.CaptureSession, error) {
@@ -116,7 +118,27 @@ func (s *benchmarkTestServer) publish(data []byte) {
 	}
 	for _, subscriber := range s.subscribers {
 		copyOfData := append([]byte(nil), data...)
-		subscriber <- &capmeshv1.PacketBatch{Packets: []*capmeshv1.Packet{{Data: copyOfData}}}
+		linkType := uint32(0)
+		nodeName := ""
+		ifaceName := ""
+		if s.wrapEthernet {
+			ip := buildIPv4UDP("172.16.20.3", "172.16.20.4", 40000, 9000, copyOfData, true)
+			copyOfData = buildEthFrame([6]byte{0x02, 0, 0, 0, 4, 1}, [6]byte{0x02, 0, 0, 0, 3, 1}, 0x0800, ip)
+			linkType = 1
+			nodeName = "node-d"
+			ifaceName = "cali123"
+		}
+		subscriber <- &capmeshv1.PacketBatch{
+			NodeName:      nodeName,
+			InterfaceName: ifaceName,
+			Packets: []*capmeshv1.Packet{{
+				TimestampNs:    time.Now().UnixNano(),
+				CapturedLength: uint32(len(copyOfData)),
+				OriginalLength: uint32(len(copyOfData)),
+				LinkType:       linkType,
+				Data:           copyOfData,
+			}},
+		}
 	}
 }
 
@@ -269,5 +291,41 @@ func TestSubscriberHeaderTimeoutIsBounded(t *testing.T) {
 	result := runTestCase(t, &benchmarkTestServer{noHeader: true}, nil)
 	if result.Validity != "unknown" || result.Metrics.PacketsSent != 0 || result.FailureReason == "" {
 		t.Fatal(result)
+	}
+}
+
+func TestRunSubscriberPCAPNGArtifactRunAndVerify(t *testing.T) {
+	dir := t.TempDir()
+	pcapDir := filepath.Join(dir, "pcapng")
+	result := runTestCase(t, &benchmarkTestServer{wrapEthernet: true}, nil, func(c *RunConfig) {
+		c.SubscriberPCAPNGDir = pcapDir
+	})
+	if !result.ArtifactRun || result.Validity != "complete" || result.Verdict != "PASS" {
+		t.Fatalf("unexpected artifact run result: artifact=%t validity=%s verdict=%s reason=%s",
+			result.ArtifactRun, result.Validity, result.Verdict, result.FailureReason)
+	}
+	resPath := filepath.Join(dir, "result.json")
+	if err := WriteResult(resPath, result); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range result.Subscribers {
+		if sub.PCAPNGFile == "" || sub.PCAPNGBytes <= 0 {
+			t.Fatalf("expected recorded pcapng for sub %d, got file=%q bytes=%d", sub.Index, sub.PCAPNGFile, sub.PCAPNGBytes)
+		}
+		for _, mode := range []string{MatchStrict, MatchScan} {
+			v, err := VerifyPCAP(VerifyPCAPConfig{
+				File:            sub.PCAPNGFile,
+				ReceiverPath:    resPath,
+				LivePath:        resPath,
+				SubscriberIndex: sub.Index,
+				MatchMode:       mode,
+			})
+			if err != nil {
+				t.Fatalf("verify sub %d (%s) failed: %v", sub.Index, mode, err)
+			}
+			if v.Validity != "complete" || v.Received != 50 || v.ScanOnly != 0 || v.StrictOnly != 0 || v.LiveComparison == nil || !v.LiveComparison.Match {
+				t.Fatalf("verify sub %d (%s) mismatch: %+v", sub.Index, mode, v)
+			}
+		}
 	}
 }

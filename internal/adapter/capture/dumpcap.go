@@ -22,9 +22,17 @@ import (
 	"github.com/quyenhl16/cap-mesh/internal/core/ports"
 )
 
+// DumpcapMetrics receives lifecycle and child CPU accounting callbacks for
+// dumpcap subprocesses.
+type DumpcapMetrics interface {
+	DumpcapStarted()
+	DumpcapExited(cpuSeconds float64)
+}
+
 type Dumpcap struct {
-	Binary string
-	Logger *slog.Logger
+	Binary  string
+	Logger  *slog.Logger
+	Metrics DumpcapMetrics
 }
 
 func (d Dumpcap) Capture(ctx context.Context, request ports.CaptureRequest) (<-chan domain.CapturedBatch, <-chan error, error) {
@@ -51,6 +59,14 @@ func (d Dumpcap) Capture(ctx context.Context, request ports.CaptureRequest) (<-c
 	if err := cmd.Start(); err != nil {
 		return nil, nil, fmt.Errorf("start dumpcap: %w", err)
 	}
+	startedAt := time.Now()
+	pid := 0
+	if cmd.Process != nil {
+		pid = cmd.Process.Pid
+	}
+	if d.Metrics != nil {
+		d.Metrics.DumpcapStarted()
+	}
 	packets := make(chan domain.Packet, 256)
 	batches := make(chan domain.CapturedBatch, 16)
 	errors := make(chan error, 1)
@@ -61,13 +77,41 @@ func (d Dumpcap) Capture(ctx context.Context, request ports.CaptureRequest) (<-c
 		defer close(stderrDone)
 		_, _ = io.Copy(dumpcapLog, stderr)
 	}()
+	var waitOnce sync.Once
+	var waitResult error
+	waitAndAccount := func() error {
+		waitOnce.Do(func() {
+			<-stderrDone
+			waitResult = cmd.Wait()
+			var cpuSeconds float64
+			if ps := cmd.ProcessState; ps != nil {
+				if user := ps.UserTime(); user > 0 {
+					cpuSeconds += user.Seconds()
+				}
+				if sys := ps.SystemTime(); sys > 0 {
+					cpuSeconds += sys.Seconds()
+				}
+			}
+			if d.Logger != nil {
+				d.Logger.Info("dumpcap exited",
+					"pid", pid,
+					"duration_ms", time.Since(startedAt).Milliseconds(),
+					"cpu_seconds", cpuSeconds,
+					"error", waitResult)
+			}
+			if d.Metrics != nil {
+				d.Metrics.DumpcapExited(cpuSeconds)
+			}
+		})
+		return waitResult
+	}
 	go func() {
 		defer close(packets)
+		defer func() { _ = waitAndAccount() }()
 		reader, err := newPacketReader(stdout)
 		if err != nil {
 			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
-			<-stderrDone
+			_ = waitAndAccount()
 			readDone <- withDumpcapOutput(fmt.Errorf("read capture header: %w", err), dumpcapLog.String())
 			return
 		}
@@ -79,8 +123,7 @@ func (d Dumpcap) Capture(ctx context.Context, request ports.CaptureRequest) (<-c
 				if err != io.EOF && ctx.Err() == nil {
 					readDone <- fmt.Errorf("read pcap packet: %w", err)
 					_ = cmd.Process.Kill()
-					_ = cmd.Wait()
-					<-stderrDone
+					_ = waitAndAccount()
 					return
 				}
 				break
@@ -89,14 +132,12 @@ func (d Dumpcap) Capture(ctx context.Context, request ports.CaptureRequest) (<-c
 			select {
 			case packets <- packet:
 			case <-ctx.Done():
-				_ = cmd.Wait()
-				<-stderrDone
+				_ = waitAndAccount()
 				readDone <- ctx.Err()
 				return
 			}
 		}
-		waitErr := cmd.Wait()
-		<-stderrDone
+		waitErr := waitAndAccount()
 		if waitErr != nil && ctx.Err() == nil {
 			readDone <- withDumpcapOutput(fmt.Errorf("dumpcap exited: %w", waitErr), dumpcapLog.String())
 			return

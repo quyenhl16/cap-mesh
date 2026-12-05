@@ -216,7 +216,7 @@ func main() {
 		logger.Error("create AF_PACKET capture engine failed", "error", err)
 		os.Exit(2)
 	}
-	selectedEngine, err := capture.SelectEngine(*captureEngineMode, afpacketEngine, capture.Dumpcap{Binary: *dumpcap, Logger: logger}, agentMetrics)
+	selectedEngine, err := capture.SelectEngine(*captureEngineMode, afpacketEngine, capture.Dumpcap{Binary: *dumpcap, Logger: logger, Metrics: agentMetrics}, agentMetrics)
 	if err != nil {
 		logger.Error("select capture engine failed", "error", err)
 		os.Exit(2)

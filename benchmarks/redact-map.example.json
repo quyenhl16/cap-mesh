@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "description": "Example 1-to-1 redaction map shared by capmesh-benchmark redact-pcap (--audit) and lab_evidence.py. Copy to benchmarks/redact-map.local.json (gitignored) and fill with your local lab values.",
+  "strings": [
+    { "from": "lab-node-01", "to": "node-a", "caseInsensitive": true },
+    { "from": "lab-node-02", "to": "node-b", "caseInsensitive": true },
+    { "from": "lab-node-03", "to": "node-c", "caseInsensitive": true },
+    { "from": "lab-node-04", "to": "node-d", "caseInsensitive": true },
+    { "from": "registry.internal.local:5000/org", "to": "registry.example.invalid/capmesh", "caseInsensitive": true },
+    { "from": "registry.internal.local:5000", "to": "registry.example.invalid", "caseInsensitive": true },
+    { "from": "http://198.51.100.90:20200", "to": "http://artifact-server.invalid", "caseInsensitive": true }
+  ],
+  "ipv4": {
+    "198.51.100.11": "192.0.2.11",
+    "198.51.100.12": "192.0.2.12",
+    "198.51.100.13": "192.0.2.13",
+    "198.51.100.14": "192.0.2.14",
+    "198.51.100.90": "192.0.2.90"
+  },
+  "ipv4Cidrs": [
+    { "from": "172.16.0.0/16", "to": "198.18.0.0/16" }
+  ],
+  "macs": {
+    "00:11:22:33:44:01": "02:00:00:00:01:01",
+    "00:11:22:33:44:02": "02:00:00:00:02:01",
+    "00:11:22:33:44:03": "02:00:00:00:03:01",
+    "00:11:22:33:44:04": "02:00:00:00:04:01"
+  },
+  "macPreserve": [
+    "ee:ee:ee:ee:ee:ee",
+    "ff:ff:ff:ff:ff:ff",
+    "00:00:00:00:00:00"
+  ],
+  "macFallbackPrefix": "02:ca:00",
+  "auditForbidden": {
+    "strings": [
+      "lab-node-",
+      "registry.internal.local"
+    ],
+    "ipv4Cidrs": [
+      "198.51.100.0/24",
+      "172.16.0.0/16"
+    ],
+    "macPrefixes": [
+      "00:11:22"
+    ]
+  }
+}
