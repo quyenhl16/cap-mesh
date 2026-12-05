@@ -92,6 +92,11 @@ func (s *Service) Start(parent context.Context, request StartRequest) error {
 	source.NodeName = s.nodeName
 	source.LogicalInterface = logicalInterface
 	source.InterfaceName = iface
+	if observer, ok := s.reporter.(ports.SourceErrorObserver); ok {
+		if err := observer.ValidateSourceLimits(s.batchMaxPackets, s.batchMaxBytes, source); err != nil {
+			return err
+		}
+	}
 	s.mu.Lock()
 	sources := s.captures[request.SessionID]
 	if sources == nil {
@@ -106,20 +111,29 @@ func (s *Service) Start(parent context.Context, request StartRequest) error {
 	sources[source.ID] = cancel
 	s.mu.Unlock()
 
+	var sourceErrors <-chan error
+	unwatch := func() {}
+	if observer, ok := s.reporter.(ports.SourceErrorObserver); ok {
+		_, sourceErrors, unwatch = observer.WatchSourceErrors(request.SessionID, source.ID)
+	}
+
 	batches, captureErrors, err := s.engine.Capture(ctx, ports.CaptureRequest{InterfaceName: iface, Filter: request.Filter, Snaplen: request.Snaplen, MaxPackets: s.batchMaxPackets, MaxBytes: s.batchMaxBytes, MaxDelay: s.batchMaxDelay})
 	if err != nil {
+		unwatch()
 		s.remove(request.SessionID, source.ID)
 		cancel()
 		return err
 	}
 	if err := s.reporter.SendStatus(parent, request.SessionID, source.ID, "RUNNING", ""); err != nil {
+		unwatch()
 		cancel()
 		s.remove(request.SessionID, source.ID)
 		return err
 	}
 	go func() {
+		defer unwatch()
 		defer cancel()
-		s.forwardBatches(ctx, request.SessionID, source, batches, captureErrors)
+		s.forwardBatches(ctx, cancel, request.SessionID, source, batches, captureErrors, sourceErrors)
 	}()
 	return nil
 }
@@ -158,11 +172,20 @@ func (s *Service) StopAll() {
 	}
 }
 
-func (s *Service) forwardBatches(ctx context.Context, sessionID string, source domain.CaptureSource, batches <-chan domain.CapturedBatch, captureErrors <-chan error) {
+func (s *Service) forwardBatches(ctx context.Context, cancel context.CancelFunc, sessionID string, source domain.CaptureSource, batches <-chan domain.CapturedBatch, captureErrors <-chan error, sourceErrors <-chan error) {
 	defer s.remove(sessionID, source.ID)
 	startedAt := time.Now()
 	lastReportAt := startedAt
 	var packetsTotal, bytesTotal, packetsInterval, bytesInterval uint64
+	failedSent := false
+	reportFailed := func(err error) {
+		if failedSent || err == nil {
+			return
+		}
+		failedSent = true
+		cancel()
+		_ = s.reporter.SendStatus(context.Background(), sessionID, source.ID, "FAILED", err.Error())
+	}
 	reportProgress := func(final bool) {
 		if s.progress == nil {
 			return
@@ -197,6 +220,11 @@ func (s *Service) forwardBatches(ctx context.Context, sessionID string, source d
 	errorsChannel := captureErrors
 	for {
 		select {
+		case err, ok := <-sourceErrors:
+			if ok && err != nil {
+				reportFailed(err)
+			}
+			return
 		case <-ctx.Done():
 			return
 		case batch, ok := <-batches:
@@ -204,7 +232,7 @@ func (s *Service) forwardBatches(ctx context.Context, sessionID string, source d
 				select {
 				case err, ok := <-errorsChannel:
 					if ok && err != nil && !errors.Is(err, context.Canceled) {
-						_ = s.reporter.SendStatus(context.Background(), sessionID, source.ID, "FAILED", err.Error())
+						reportFailed(err)
 					}
 				default:
 				}
@@ -236,7 +264,16 @@ func (s *Service) forwardBatches(ctx context.Context, sessionID string, source d
 			}
 			out := domain.PacketBatch{SessionID: sessionID, NodeName: s.nodeName, InterfaceName: source.InterfaceName, Source: source, Packets: batch.Packets}
 			if err := s.reporter.SendBatch(ctx, out); err != nil {
-				_ = s.reporter.SendStatus(context.Background(), sessionID, source.ID, "FAILED", err.Error())
+				// If an asynchronous sender error already arrived, prefer its message.
+				select {
+				case asyncErr, ok := <-sourceErrors:
+					if ok && asyncErr != nil {
+						reportFailed(asyncErr)
+						return
+					}
+				default:
+				}
+				reportFailed(err)
 				return
 			}
 		case <-progressC:
@@ -247,7 +284,7 @@ func (s *Service) forwardBatches(ctx context.Context, sessionID string, source d
 				continue
 			}
 			if err != nil && !errors.Is(err, context.Canceled) {
-				_ = s.reporter.SendStatus(context.Background(), sessionID, source.ID, "FAILED", err.Error())
+				reportFailed(err)
 			}
 			return
 		}

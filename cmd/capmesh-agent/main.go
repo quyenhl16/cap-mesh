@@ -79,8 +79,8 @@ func main() {
 	captureRingSize := flag.String("capture-ring-size", "64MiB", "AF_PACKET mmap ring size per capture")
 	captureBlockSize := flag.String("capture-block-size", "1MiB", "AF_PACKET TPACKET_V3 block size")
 	captureRingBudget := flag.String("capture-ring-budget", "512MiB", "maximum combined AF_PACKET ring memory")
-	captureBlockTimeout := flag.Duration("capture-block-timeout", time.Millisecond, "AF_PACKET TPACKET_V3 block retirement timeout")
-	capturePollTimeout := flag.Duration("capture-poll-timeout", time.Millisecond, "AF_PACKET poll timeout")
+	captureBlockTimeout := flag.Duration("capture-block-timeout", 10*time.Millisecond, "AF_PACKET TPACKET_V3 block retirement timeout")
+	capturePollTimeout := flag.Duration("capture-poll-timeout", 10*time.Millisecond, "AF_PACKET poll timeout")
 	token := flag.String("token", os.Getenv("CAPMESH_TOKEN"), "shared bearer token")
 	insecureTransport := flag.Bool("insecure", false, "disable TLS (local development only)")
 	caFile := flag.String("tls-ca", "", "server CA certificate")
@@ -89,7 +89,8 @@ func main() {
 	pprofAddress := flag.String("pprof-listen", "", "pprof listen address; empty disables pprof")
 	batchMaxPackets := flag.Int("batch-max-packets", 256, "maximum packets per capture batch")
 	batchMaxBytes := flag.Int("batch-max-bytes", 1024*1024, "maximum captured bytes per capture batch")
-	batchMaxDelay := flag.Duration("batch-max-delay", time.Millisecond, "maximum time to build a capture batch")
+	batchMaxDelay := flag.Duration("batch-max-delay", 10*time.Millisecond, "maximum time to build a capture batch")
+	transportProtocol := flag.String("transport-protocol", grpcapi.ProtocolAuto, "agent transport protocol: auto or v1")
 	captureLogInterval := flag.Duration("capture-log-interval", 10*time.Second, "interval for per-interface packet count logs; 0 disables periodic logs")
 	interfacesFromKubernetes := flag.Bool("interfaces-from-kubernetes", false, "read interface mappings from Node annotations")
 	if err := envconfig.Apply(flag.CommandLine, map[string]string{
@@ -112,6 +113,7 @@ func main() {
 		"CAPMESH_AGENT_BATCH_MAX_PACKETS":    "batch-max-packets",
 		"CAPMESH_AGENT_BATCH_MAX_BYTES":      "batch-max-bytes",
 		"CAPMESH_AGENT_BATCH_MAX_DELAY":      "batch-max-delay",
+		"CAPMESH_AGENT_TRANSPORT_PROTOCOL":   "transport-protocol",
 		"CAPMESH_CAPTURE_LOG_INTERVAL":       "capture-log-interval",
 		"CAPMESH_INTERFACES_FROM_KUBERNETES": "interfaces-from-kubernetes",
 	}); err != nil {
@@ -157,6 +159,16 @@ func main() {
 	}
 	if *batchMaxPackets < 1 || *batchMaxBytes < 1 || *batchMaxDelay <= 0 {
 		logger.Error("capture batch limits must be positive")
+		os.Exit(2)
+	}
+	parsedTransportProtocol, err := grpcapi.ParseAgentTransportProtocol(*transportProtocol)
+	if err != nil {
+		logger.Error("invalid agent transport protocol", "error", err)
+		os.Exit(2)
+	}
+	transportLimits := grpcapi.DefaultTransportLimits()
+	if err := grpcapi.ValidateBatchConfigAgainstLimits(*batchMaxPackets, *batchMaxBytes, transportLimits); err != nil {
+		logger.Error("capture batch limits exceed transport bounds", "error", err)
 		os.Exit(2)
 	}
 	ringSize, err := capture.ParseByteSize(*captureRingSize)
@@ -239,6 +251,8 @@ func main() {
 		connection, err := grpcclient.Dial(config)
 		if err == nil {
 			transport := grpcclient.NewAgentTransport(connection, reporter, *token)
+			_ = transport.SetProtocolMode(parsedTransportProtocol)
+			transport.SetLimits(transportLimits)
 			transport.SetMetrics(agentMetrics)
 			err = transport.Connect(ctx, *node, interfaces, func(command *capmeshv1.AgentCommand) error {
 				if start := command.GetStart(); start != nil {

@@ -27,6 +27,7 @@ type AgentMessage struct {
 	Heartbeat     *Heartbeat             `protobuf:"bytes,2,opt,name=heartbeat,proto3" json:"heartbeat,omitempty"`
 	Status        *CaptureStatus         `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
 	Batch         *PacketBatch           `protobuf:"bytes,4,opt,name=batch,proto3" json:"batch,omitempty"`
+	PackedBatch   *PackedPacketBatch     `protobuf:"bytes,5,opt,name=packed_batch,json=packedBatch,proto3" json:"packed_batch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -89,12 +90,20 @@ func (x *AgentMessage) GetBatch() *PacketBatch {
 	return nil
 }
 
+func (x *AgentMessage) GetPackedBatch() *PackedPacketBatch {
+	if x != nil {
+		return x.PackedBatch
+	}
+	return nil
+}
+
 type AgentCommand struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Start         *StartCapture          `protobuf:"bytes,1,opt,name=start,proto3" json:"start,omitempty"`
-	Stop          *StopCapture           `protobuf:"bytes,2,opt,name=stop,proto3" json:"stop,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	Start                *StartCapture          `protobuf:"bytes,1,opt,name=start,proto3" json:"start,omitempty"`
+	Stop                 *StopCapture           `protobuf:"bytes,2,opt,name=stop,proto3" json:"stop,omitempty"`
+	TransportNegotiation *TransportNegotiation  `protobuf:"bytes,3,opt,name=transport_negotiation,json=transportNegotiation,proto3" json:"transport_negotiation,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *AgentCommand) Reset() {
@@ -141,17 +150,138 @@ func (x *AgentCommand) GetStop() *StopCapture {
 	return nil
 }
 
-type RegisterAgent struct {
+func (x *AgentCommand) GetTransportNegotiation() *TransportNegotiation {
+	if x != nil {
+		return x.TransportNegotiation
+	}
+	return nil
+}
+
+type TransportLimits struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	MaxPackets      uint32                 `protobuf:"varint,1,opt,name=max_packets,json=maxPackets,proto3" json:"max_packets,omitempty"`
+	MaxPayloadBytes uint32                 `protobuf:"varint,2,opt,name=max_payload_bytes,json=maxPayloadBytes,proto3" json:"max_payload_bytes,omitempty"`
+	MaxEncodedBytes uint32                 `protobuf:"varint,3,opt,name=max_encoded_bytes,json=maxEncodedBytes,proto3" json:"max_encoded_bytes,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *TransportLimits) Reset() {
+	*x = TransportLimits{}
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TransportLimits) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TransportLimits) ProtoMessage() {}
+
+func (x *TransportLimits) ProtoReflect() protoreflect.Message {
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TransportLimits.ProtoReflect.Descriptor instead.
+func (*TransportLimits) Descriptor() ([]byte, []int) {
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *TransportLimits) GetMaxPackets() uint32 {
+	if x != nil {
+		return x.MaxPackets
+	}
+	return 0
+}
+
+func (x *TransportLimits) GetMaxPayloadBytes() uint32 {
+	if x != nil {
+		return x.MaxPayloadBytes
+	}
+	return 0
+}
+
+func (x *TransportLimits) GetMaxEncodedBytes() uint32 {
+	if x != nil {
+		return x.MaxEncodedBytes
+	}
+	return 0
+}
+
+type TransportNegotiation struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	NodeName      string                 `protobuf:"bytes,1,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
-	Interfaces    map[string]string      `protobuf:"bytes,2,rep,name=interfaces,proto3" json:"interfaces,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Protocol      string                 `protobuf:"bytes,1,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	Limits        *TransportLimits       `protobuf:"bytes,2,opt,name=limits,proto3" json:"limits,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
+func (x *TransportNegotiation) Reset() {
+	*x = TransportNegotiation{}
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TransportNegotiation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TransportNegotiation) ProtoMessage() {}
+
+func (x *TransportNegotiation) ProtoReflect() protoreflect.Message {
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TransportNegotiation.ProtoReflect.Descriptor instead.
+func (*TransportNegotiation) Descriptor() ([]byte, []int) {
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *TransportNegotiation) GetProtocol() string {
+	if x != nil {
+		return x.Protocol
+	}
+	return ""
+}
+
+func (x *TransportNegotiation) GetLimits() *TransportLimits {
+	if x != nil {
+		return x.Limits
+	}
+	return nil
+}
+
+type RegisterAgent struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	NodeName           string                 `protobuf:"bytes,1,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
+	Interfaces         map[string]string      `protobuf:"bytes,2,rep,name=interfaces,proto3" json:"interfaces,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	SupportedProtocols []string               `protobuf:"bytes,3,rep,name=supported_protocols,json=supportedProtocols,proto3" json:"supported_protocols,omitempty"`
+	Limits             *TransportLimits       `protobuf:"bytes,4,opt,name=limits,proto3" json:"limits,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
 func (x *RegisterAgent) Reset() {
 	*x = RegisterAgent{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[2]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -163,7 +293,7 @@ func (x *RegisterAgent) String() string {
 func (*RegisterAgent) ProtoMessage() {}
 
 func (x *RegisterAgent) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[2]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -176,7 +306,7 @@ func (x *RegisterAgent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterAgent.ProtoReflect.Descriptor instead.
 func (*RegisterAgent) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{2}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *RegisterAgent) GetNodeName() string {
@@ -193,6 +323,20 @@ func (x *RegisterAgent) GetInterfaces() map[string]string {
 	return nil
 }
 
+func (x *RegisterAgent) GetSupportedProtocols() []string {
+	if x != nil {
+		return x.SupportedProtocols
+	}
+	return nil
+}
+
+func (x *RegisterAgent) GetLimits() *TransportLimits {
+	if x != nil {
+		return x.Limits
+	}
+	return nil
+}
+
 type Heartbeat struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TimestampNs   int64                  `protobuf:"varint,1,opt,name=timestamp_ns,json=timestampNs,proto3" json:"timestamp_ns,omitempty"`
@@ -202,7 +346,7 @@ type Heartbeat struct {
 
 func (x *Heartbeat) Reset() {
 	*x = Heartbeat{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[3]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -214,7 +358,7 @@ func (x *Heartbeat) String() string {
 func (*Heartbeat) ProtoMessage() {}
 
 func (x *Heartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[3]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -227,7 +371,7 @@ func (x *Heartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
 func (*Heartbeat) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{3}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Heartbeat) GetTimestampNs() int64 {
@@ -250,7 +394,7 @@ type CaptureStatus struct {
 
 func (x *CaptureStatus) Reset() {
 	*x = CaptureStatus{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[4]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -262,7 +406,7 @@ func (x *CaptureStatus) String() string {
 func (*CaptureStatus) ProtoMessage() {}
 
 func (x *CaptureStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[4]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -275,7 +419,7 @@ func (x *CaptureStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CaptureStatus.ProtoReflect.Descriptor instead.
 func (*CaptureStatus) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{4}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *CaptureStatus) GetSessionId() string {
@@ -326,7 +470,7 @@ type StartCapture struct {
 
 func (x *StartCapture) Reset() {
 	*x = StartCapture{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[5]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -338,7 +482,7 @@ func (x *StartCapture) String() string {
 func (*StartCapture) ProtoMessage() {}
 
 func (x *StartCapture) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[5]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -351,7 +495,7 @@ func (x *StartCapture) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartCapture.ProtoReflect.Descriptor instead.
 func (*StartCapture) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{5}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *StartCapture) GetSessionId() string {
@@ -399,7 +543,7 @@ type StopCapture struct {
 
 func (x *StopCapture) Reset() {
 	*x = StopCapture{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[6]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -411,7 +555,7 @@ func (x *StopCapture) String() string {
 func (*StopCapture) ProtoMessage() {}
 
 func (x *StopCapture) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[6]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -424,7 +568,7 @@ func (x *StopCapture) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopCapture.ProtoReflect.Descriptor instead.
 func (*StopCapture) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{6}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *StopCapture) GetSessionId() string {
@@ -459,7 +603,7 @@ type CaptureSource struct {
 
 func (x *CaptureSource) Reset() {
 	*x = CaptureSource{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[7]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -471,7 +615,7 @@ func (x *CaptureSource) String() string {
 func (*CaptureSource) ProtoMessage() {}
 
 func (x *CaptureSource) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[7]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -484,7 +628,7 @@ func (x *CaptureSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CaptureSource.ProtoReflect.Descriptor instead.
 func (*CaptureSource) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{7}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CaptureSource) GetId() string {
@@ -570,7 +714,7 @@ type PacketBatch struct {
 
 func (x *PacketBatch) Reset() {
 	*x = PacketBatch{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[8]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -582,7 +726,7 @@ func (x *PacketBatch) String() string {
 func (*PacketBatch) ProtoMessage() {}
 
 func (x *PacketBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[8]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -595,7 +739,7 @@ func (x *PacketBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PacketBatch.ProtoReflect.Descriptor instead.
 func (*PacketBatch) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{8}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *PacketBatch) GetSessionId() string {
@@ -633,6 +777,122 @@ func (x *PacketBatch) GetSource() *CaptureSource {
 	return nil
 }
 
+type PackedPacketBatch struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	SessionId       string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	NodeName        string                 `protobuf:"bytes,2,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
+	InterfaceName   string                 `protobuf:"bytes,3,opt,name=interface_name,json=interfaceName,proto3" json:"interface_name,omitempty"`
+	Source          *CaptureSource         `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`
+	TimestampNs     []int64                `protobuf:"varint,5,rep,packed,name=timestamp_ns,json=timestampNs,proto3" json:"timestamp_ns,omitempty"`
+	CapturedLengths []uint32               `protobuf:"varint,6,rep,packed,name=captured_lengths,json=capturedLengths,proto3" json:"captured_lengths,omitempty"`
+	OriginalLengths []uint32               `protobuf:"varint,7,rep,packed,name=original_lengths,json=originalLengths,proto3" json:"original_lengths,omitempty"`
+	LinkType        uint32                 `protobuf:"varint,8,opt,name=link_type,json=linkType,proto3" json:"link_type,omitempty"`
+	SequenceNumbers []uint64               `protobuf:"varint,9,rep,packed,name=sequence_numbers,json=sequenceNumbers,proto3" json:"sequence_numbers,omitempty"`
+	Payload         []byte                 `protobuf:"bytes,10,opt,name=payload,proto3" json:"payload,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *PackedPacketBatch) Reset() {
+	*x = PackedPacketBatch{}
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PackedPacketBatch) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PackedPacketBatch) ProtoMessage() {}
+
+func (x *PackedPacketBatch) ProtoReflect() protoreflect.Message {
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PackedPacketBatch.ProtoReflect.Descriptor instead.
+func (*PackedPacketBatch) Descriptor() ([]byte, []int) {
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *PackedPacketBatch) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *PackedPacketBatch) GetNodeName() string {
+	if x != nil {
+		return x.NodeName
+	}
+	return ""
+}
+
+func (x *PackedPacketBatch) GetInterfaceName() string {
+	if x != nil {
+		return x.InterfaceName
+	}
+	return ""
+}
+
+func (x *PackedPacketBatch) GetSource() *CaptureSource {
+	if x != nil {
+		return x.Source
+	}
+	return nil
+}
+
+func (x *PackedPacketBatch) GetTimestampNs() []int64 {
+	if x != nil {
+		return x.TimestampNs
+	}
+	return nil
+}
+
+func (x *PackedPacketBatch) GetCapturedLengths() []uint32 {
+	if x != nil {
+		return x.CapturedLengths
+	}
+	return nil
+}
+
+func (x *PackedPacketBatch) GetOriginalLengths() []uint32 {
+	if x != nil {
+		return x.OriginalLengths
+	}
+	return nil
+}
+
+func (x *PackedPacketBatch) GetLinkType() uint32 {
+	if x != nil {
+		return x.LinkType
+	}
+	return 0
+}
+
+func (x *PackedPacketBatch) GetSequenceNumbers() []uint64 {
+	if x != nil {
+		return x.SequenceNumbers
+	}
+	return nil
+}
+
+func (x *PackedPacketBatch) GetPayload() []byte {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
 type Packet struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	TimestampNs    int64                  `protobuf:"varint,1,opt,name=timestamp_ns,json=timestampNs,proto3" json:"timestamp_ns,omitempty"`
@@ -647,7 +907,7 @@ type Packet struct {
 
 func (x *Packet) Reset() {
 	*x = Packet{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[9]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -659,7 +919,7 @@ func (x *Packet) String() string {
 func (*Packet) ProtoMessage() {}
 
 func (x *Packet) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[9]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -672,7 +932,7 @@ func (x *Packet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Packet.ProtoReflect.Descriptor instead.
 func (*Packet) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{9}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Packet) GetTimestampNs() int64 {
@@ -732,7 +992,7 @@ type CreateSessionRequest struct {
 
 func (x *CreateSessionRequest) Reset() {
 	*x = CreateSessionRequest{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[10]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -744,7 +1004,7 @@ func (x *CreateSessionRequest) String() string {
 func (*CreateSessionRequest) ProtoMessage() {}
 
 func (x *CreateSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[10]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -757,7 +1017,7 @@ func (x *CreateSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateSessionRequest.ProtoReflect.Descriptor instead.
 func (*CreateSessionRequest) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{10}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CreateSessionRequest) GetNodes() []string {
@@ -821,7 +1081,7 @@ type StartContinuousCaptureRequest struct {
 
 func (x *StartContinuousCaptureRequest) Reset() {
 	*x = StartContinuousCaptureRequest{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[11]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -833,7 +1093,7 @@ func (x *StartContinuousCaptureRequest) String() string {
 func (*StartContinuousCaptureRequest) ProtoMessage() {}
 
 func (x *StartContinuousCaptureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[11]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -846,7 +1106,7 @@ func (x *StartContinuousCaptureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartContinuousCaptureRequest.ProtoReflect.Descriptor instead.
 func (*StartContinuousCaptureRequest) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{11}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *StartContinuousCaptureRequest) GetTargets() []*CaptureTarget {
@@ -885,7 +1145,7 @@ type StopContinuousCaptureRequest struct {
 
 func (x *StopContinuousCaptureRequest) Reset() {
 	*x = StopContinuousCaptureRequest{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[12]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -897,7 +1157,7 @@ func (x *StopContinuousCaptureRequest) String() string {
 func (*StopContinuousCaptureRequest) ProtoMessage() {}
 
 func (x *StopContinuousCaptureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[12]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -910,7 +1170,7 @@ func (x *StopContinuousCaptureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopContinuousCaptureRequest.ProtoReflect.Descriptor instead.
 func (*StopContinuousCaptureRequest) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{12}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{15}
 }
 
 type GetContinuousCaptureRequest struct {
@@ -921,7 +1181,7 @@ type GetContinuousCaptureRequest struct {
 
 func (x *GetContinuousCaptureRequest) Reset() {
 	*x = GetContinuousCaptureRequest{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[13]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -933,7 +1193,7 @@ func (x *GetContinuousCaptureRequest) String() string {
 func (*GetContinuousCaptureRequest) ProtoMessage() {}
 
 func (x *GetContinuousCaptureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[13]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -946,7 +1206,7 @@ func (x *GetContinuousCaptureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetContinuousCaptureRequest.ProtoReflect.Descriptor instead.
 func (*GetContinuousCaptureRequest) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{13}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{16}
 }
 
 type ContinuousCapture struct {
@@ -963,7 +1223,7 @@ type ContinuousCapture struct {
 
 func (x *ContinuousCapture) Reset() {
 	*x = ContinuousCapture{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[14]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -975,7 +1235,7 @@ func (x *ContinuousCapture) String() string {
 func (*ContinuousCapture) ProtoMessage() {}
 
 func (x *ContinuousCapture) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[14]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -988,7 +1248,7 @@ func (x *ContinuousCapture) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContinuousCapture.ProtoReflect.Descriptor instead.
 func (*ContinuousCapture) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{14}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ContinuousCapture) GetSessionId() string {
@@ -1041,7 +1301,7 @@ type ListAgentsRequest struct {
 
 func (x *ListAgentsRequest) Reset() {
 	*x = ListAgentsRequest{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[15]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1053,7 +1313,7 @@ func (x *ListAgentsRequest) String() string {
 func (*ListAgentsRequest) ProtoMessage() {}
 
 func (x *ListAgentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[15]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1066,7 +1326,7 @@ func (x *ListAgentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentsRequest.ProtoReflect.Descriptor instead.
 func (*ListAgentsRequest) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{15}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{18}
 }
 
 type ListAgentsResponse struct {
@@ -1078,7 +1338,7 @@ type ListAgentsResponse struct {
 
 func (x *ListAgentsResponse) Reset() {
 	*x = ListAgentsResponse{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[16]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1090,7 +1350,7 @@ func (x *ListAgentsResponse) String() string {
 func (*ListAgentsResponse) ProtoMessage() {}
 
 func (x *ListAgentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[16]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1103,7 +1363,7 @@ func (x *ListAgentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentsResponse.ProtoReflect.Descriptor instead.
 func (*ListAgentsResponse) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{16}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ListAgentsResponse) GetAgents() []*AgentInfo {
@@ -1126,7 +1386,7 @@ type AgentInfo struct {
 
 func (x *AgentInfo) Reset() {
 	*x = AgentInfo{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[17]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1138,7 +1398,7 @@ func (x *AgentInfo) String() string {
 func (*AgentInfo) ProtoMessage() {}
 
 func (x *AgentInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[17]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1151,7 +1411,7 @@ func (x *AgentInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentInfo.ProtoReflect.Descriptor instead.
 func (*AgentInfo) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{17}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *AgentInfo) GetNodeName() string {
@@ -1199,7 +1459,7 @@ type ListSessionsRequest struct {
 
 func (x *ListSessionsRequest) Reset() {
 	*x = ListSessionsRequest{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[18]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1211,7 +1471,7 @@ func (x *ListSessionsRequest) String() string {
 func (*ListSessionsRequest) ProtoMessage() {}
 
 func (x *ListSessionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[18]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1224,7 +1484,7 @@ func (x *ListSessionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionsRequest.ProtoReflect.Descriptor instead.
 func (*ListSessionsRequest) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{18}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListSessionsRequest) GetStatus() string {
@@ -1250,7 +1510,7 @@ type ListSessionsResponse struct {
 
 func (x *ListSessionsResponse) Reset() {
 	*x = ListSessionsResponse{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[19]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1262,7 +1522,7 @@ func (x *ListSessionsResponse) String() string {
 func (*ListSessionsResponse) ProtoMessage() {}
 
 func (x *ListSessionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[19]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1275,7 +1535,7 @@ func (x *ListSessionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionsResponse.ProtoReflect.Descriptor instead.
 func (*ListSessionsResponse) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{19}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ListSessionsResponse) GetSessions() []*CaptureSession {
@@ -1293,7 +1553,7 @@ type ListSessionRecordingsRequest struct {
 
 func (x *ListSessionRecordingsRequest) Reset() {
 	*x = ListSessionRecordingsRequest{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[20]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1305,7 +1565,7 @@ func (x *ListSessionRecordingsRequest) String() string {
 func (*ListSessionRecordingsRequest) ProtoMessage() {}
 
 func (x *ListSessionRecordingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[20]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1318,7 +1578,7 @@ func (x *ListSessionRecordingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionRecordingsRequest.ProtoReflect.Descriptor instead.
 func (*ListSessionRecordingsRequest) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{20}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{23}
 }
 
 type SessionRecordingInfo struct {
@@ -1339,7 +1599,7 @@ type SessionRecordingInfo struct {
 
 func (x *SessionRecordingInfo) Reset() {
 	*x = SessionRecordingInfo{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[21]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1351,7 +1611,7 @@ func (x *SessionRecordingInfo) String() string {
 func (*SessionRecordingInfo) ProtoMessage() {}
 
 func (x *SessionRecordingInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[21]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1364,7 +1624,7 @@ func (x *SessionRecordingInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionRecordingInfo.ProtoReflect.Descriptor instead.
 func (*SessionRecordingInfo) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{21}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *SessionRecordingInfo) GetSessionId() string {
@@ -1448,7 +1708,7 @@ type ListSessionRecordingsResponse struct {
 
 func (x *ListSessionRecordingsResponse) Reset() {
 	*x = ListSessionRecordingsResponse{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[22]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1460,7 +1720,7 @@ func (x *ListSessionRecordingsResponse) String() string {
 func (*ListSessionRecordingsResponse) ProtoMessage() {}
 
 func (x *ListSessionRecordingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[22]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1473,7 +1733,7 @@ func (x *ListSessionRecordingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionRecordingsResponse.ProtoReflect.Descriptor instead.
 func (*ListSessionRecordingsResponse) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{22}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ListSessionRecordingsResponse) GetRecordings() []*SessionRecordingInfo {
@@ -1506,7 +1766,7 @@ type CleanSessionRecordingsRequest struct {
 
 func (x *CleanSessionRecordingsRequest) Reset() {
 	*x = CleanSessionRecordingsRequest{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[23]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1518,7 +1778,7 @@ func (x *CleanSessionRecordingsRequest) String() string {
 func (*CleanSessionRecordingsRequest) ProtoMessage() {}
 
 func (x *CleanSessionRecordingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[23]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1531,7 +1791,7 @@ func (x *CleanSessionRecordingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CleanSessionRecordingsRequest.ProtoReflect.Descriptor instead.
 func (*CleanSessionRecordingsRequest) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{23}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *CleanSessionRecordingsRequest) GetDryRun() bool {
@@ -1552,7 +1812,7 @@ type RecordingCleanupFailure struct {
 
 func (x *RecordingCleanupFailure) Reset() {
 	*x = RecordingCleanupFailure{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[24]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1564,7 +1824,7 @@ func (x *RecordingCleanupFailure) String() string {
 func (*RecordingCleanupFailure) ProtoMessage() {}
 
 func (x *RecordingCleanupFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[24]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1577,7 +1837,7 @@ func (x *RecordingCleanupFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordingCleanupFailure.ProtoReflect.Descriptor instead.
 func (*RecordingCleanupFailure) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{24}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *RecordingCleanupFailure) GetSessionId() string {
@@ -1617,7 +1877,7 @@ type CleanSessionRecordingsResponse struct {
 
 func (x *CleanSessionRecordingsResponse) Reset() {
 	*x = CleanSessionRecordingsResponse{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[25]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1629,7 +1889,7 @@ func (x *CleanSessionRecordingsResponse) String() string {
 func (*CleanSessionRecordingsResponse) ProtoMessage() {}
 
 func (x *CleanSessionRecordingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[25]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1642,7 +1902,7 @@ func (x *CleanSessionRecordingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CleanSessionRecordingsResponse.ProtoReflect.Descriptor instead.
 func (*CleanSessionRecordingsResponse) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{25}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *CleanSessionRecordingsResponse) GetConfiguredMaxSizeBytes() uint64 {
@@ -1714,7 +1974,7 @@ type WorkloadLogTarget struct {
 
 func (x *WorkloadLogTarget) Reset() {
 	*x = WorkloadLogTarget{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[26]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1726,7 +1986,7 @@ func (x *WorkloadLogTarget) String() string {
 func (*WorkloadLogTarget) ProtoMessage() {}
 
 func (x *WorkloadLogTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[26]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1739,7 +1999,7 @@ func (x *WorkloadLogTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkloadLogTarget.ProtoReflect.Descriptor instead.
 func (*WorkloadLogTarget) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{26}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *WorkloadLogTarget) GetNamespace() string {
@@ -1787,7 +2047,7 @@ type StartWorkloadLogCaptureRequest struct {
 
 func (x *StartWorkloadLogCaptureRequest) Reset() {
 	*x = StartWorkloadLogCaptureRequest{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[27]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1799,7 +2059,7 @@ func (x *StartWorkloadLogCaptureRequest) String() string {
 func (*StartWorkloadLogCaptureRequest) ProtoMessage() {}
 
 func (x *StartWorkloadLogCaptureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[27]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1812,7 +2072,7 @@ func (x *StartWorkloadLogCaptureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartWorkloadLogCaptureRequest.ProtoReflect.Descriptor instead.
 func (*StartWorkloadLogCaptureRequest) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{27}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *StartWorkloadLogCaptureRequest) GetTargets() []*WorkloadLogTarget {
@@ -1837,7 +2097,7 @@ type StopWorkloadLogCaptureRequest struct {
 
 func (x *StopWorkloadLogCaptureRequest) Reset() {
 	*x = StopWorkloadLogCaptureRequest{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[28]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1849,7 +2109,7 @@ func (x *StopWorkloadLogCaptureRequest) String() string {
 func (*StopWorkloadLogCaptureRequest) ProtoMessage() {}
 
 func (x *StopWorkloadLogCaptureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[28]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1862,7 +2122,7 @@ func (x *StopWorkloadLogCaptureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopWorkloadLogCaptureRequest.ProtoReflect.Descriptor instead.
 func (*StopWorkloadLogCaptureRequest) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{28}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{31}
 }
 
 type GetWorkloadLogCaptureRequest struct {
@@ -1873,7 +2133,7 @@ type GetWorkloadLogCaptureRequest struct {
 
 func (x *GetWorkloadLogCaptureRequest) Reset() {
 	*x = GetWorkloadLogCaptureRequest{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[29]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1885,7 +2145,7 @@ func (x *GetWorkloadLogCaptureRequest) String() string {
 func (*GetWorkloadLogCaptureRequest) ProtoMessage() {}
 
 func (x *GetWorkloadLogCaptureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[29]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1898,7 +2158,7 @@ func (x *GetWorkloadLogCaptureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetWorkloadLogCaptureRequest.ProtoReflect.Descriptor instead.
 func (*GetWorkloadLogCaptureRequest) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{29}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{32}
 }
 
 type WorkloadLogCapture struct {
@@ -1917,7 +2177,7 @@ type WorkloadLogCapture struct {
 
 func (x *WorkloadLogCapture) Reset() {
 	*x = WorkloadLogCapture{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[30]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1929,7 +2189,7 @@ func (x *WorkloadLogCapture) String() string {
 func (*WorkloadLogCapture) ProtoMessage() {}
 
 func (x *WorkloadLogCapture) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[30]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1942,7 +2202,7 @@ func (x *WorkloadLogCapture) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkloadLogCapture.ProtoReflect.Descriptor instead.
 func (*WorkloadLogCapture) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{30}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *WorkloadLogCapture) GetRunId() string {
@@ -2012,7 +2272,7 @@ type CaptureTarget struct {
 
 func (x *CaptureTarget) Reset() {
 	*x = CaptureTarget{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[31]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2024,7 +2284,7 @@ func (x *CaptureTarget) String() string {
 func (*CaptureTarget) ProtoMessage() {}
 
 func (x *CaptureTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[31]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2037,7 +2297,7 @@ func (x *CaptureTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CaptureTarget.ProtoReflect.Descriptor instead.
 func (*CaptureTarget) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{31}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *CaptureTarget) GetId() string {
@@ -2071,7 +2331,7 @@ type InterfaceTarget struct {
 
 func (x *InterfaceTarget) Reset() {
 	*x = InterfaceTarget{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[32]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2083,7 +2343,7 @@ func (x *InterfaceTarget) String() string {
 func (*InterfaceTarget) ProtoMessage() {}
 
 func (x *InterfaceTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[32]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2096,7 +2356,7 @@ func (x *InterfaceTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InterfaceTarget.ProtoReflect.Descriptor instead.
 func (*InterfaceTarget) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{32}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *InterfaceTarget) GetNodes() []string {
@@ -2127,7 +2387,7 @@ type WorkloadTarget struct {
 
 func (x *WorkloadTarget) Reset() {
 	*x = WorkloadTarget{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[33]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2139,7 +2399,7 @@ func (x *WorkloadTarget) String() string {
 func (*WorkloadTarget) ProtoMessage() {}
 
 func (x *WorkloadTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[33]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2152,7 +2412,7 @@ func (x *WorkloadTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkloadTarget.ProtoReflect.Descriptor instead.
 func (*WorkloadTarget) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{33}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *WorkloadTarget) GetNamespace() string {
@@ -2206,7 +2466,7 @@ type StopSessionRequest struct {
 
 func (x *StopSessionRequest) Reset() {
 	*x = StopSessionRequest{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[34]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2218,7 +2478,7 @@ func (x *StopSessionRequest) String() string {
 func (*StopSessionRequest) ProtoMessage() {}
 
 func (x *StopSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[34]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2231,7 +2491,7 @@ func (x *StopSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopSessionRequest.ProtoReflect.Descriptor instead.
 func (*StopSessionRequest) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{34}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *StopSessionRequest) GetSessionId() string {
@@ -2250,7 +2510,7 @@ type GetSessionRequest struct {
 
 func (x *GetSessionRequest) Reset() {
 	*x = GetSessionRequest{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[35]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2262,7 +2522,7 @@ func (x *GetSessionRequest) String() string {
 func (*GetSessionRequest) ProtoMessage() {}
 
 func (x *GetSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[35]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2275,7 +2535,7 @@ func (x *GetSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionRequest.ProtoReflect.Descriptor instead.
 func (*GetSessionRequest) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{35}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *GetSessionRequest) GetSessionId() string {
@@ -2294,7 +2554,7 @@ type StreamPacketsRequest struct {
 
 func (x *StreamPacketsRequest) Reset() {
 	*x = StreamPacketsRequest{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[36]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2306,7 +2566,7 @@ func (x *StreamPacketsRequest) String() string {
 func (*StreamPacketsRequest) ProtoMessage() {}
 
 func (x *StreamPacketsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[36]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2319,7 +2579,7 @@ func (x *StreamPacketsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamPacketsRequest.ProtoReflect.Descriptor instead.
 func (*StreamPacketsRequest) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{36}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *StreamPacketsRequest) GetSessionId() string {
@@ -2348,7 +2608,7 @@ type CaptureSession struct {
 
 func (x *CaptureSession) Reset() {
 	*x = CaptureSession{}
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[37]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2360,7 +2620,7 @@ func (x *CaptureSession) String() string {
 func (*CaptureSession) ProtoMessage() {}
 
 func (x *CaptureSession) ProtoReflect() protoreflect.Message {
-	mi := &file_api_capmesh_v1_capture_proto_msgTypes[37]
+	mi := &file_api_capmesh_v1_capture_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2373,7 +2633,7 @@ func (x *CaptureSession) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CaptureSession.ProtoReflect.Descriptor instead.
 func (*CaptureSession) Descriptor() ([]byte, []int) {
-	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{37}
+	return file_api_capmesh_v1_capture_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *CaptureSession) GetId() string {
@@ -2458,20 +2718,32 @@ var File_api_capmesh_v1_capture_proto protoreflect.FileDescriptor
 const file_api_capmesh_v1_capture_proto_rawDesc = "" +
 	"\n" +
 	"\x1capi/capmesh/v1/capture.proto\x12\n" +
-	"capmesh.v1\"\xdc\x01\n" +
+	"capmesh.v1\"\x9e\x02\n" +
 	"\fAgentMessage\x125\n" +
 	"\bregister\x18\x01 \x01(\v2\x19.capmesh.v1.RegisterAgentR\bregister\x123\n" +
 	"\theartbeat\x18\x02 \x01(\v2\x15.capmesh.v1.HeartbeatR\theartbeat\x121\n" +
 	"\x06status\x18\x03 \x01(\v2\x19.capmesh.v1.CaptureStatusR\x06status\x12-\n" +
-	"\x05batch\x18\x04 \x01(\v2\x17.capmesh.v1.PacketBatchR\x05batch\"k\n" +
+	"\x05batch\x18\x04 \x01(\v2\x17.capmesh.v1.PacketBatchR\x05batch\x12@\n" +
+	"\fpacked_batch\x18\x05 \x01(\v2\x1d.capmesh.v1.PackedPacketBatchR\vpackedBatch\"\xc2\x01\n" +
 	"\fAgentCommand\x12.\n" +
 	"\x05start\x18\x01 \x01(\v2\x18.capmesh.v1.StartCaptureR\x05start\x12+\n" +
-	"\x04stop\x18\x02 \x01(\v2\x17.capmesh.v1.StopCaptureR\x04stop\"\xb6\x01\n" +
+	"\x04stop\x18\x02 \x01(\v2\x17.capmesh.v1.StopCaptureR\x04stop\x12U\n" +
+	"\x15transport_negotiation\x18\x03 \x01(\v2 .capmesh.v1.TransportNegotiationR\x14transportNegotiation\"\x8a\x01\n" +
+	"\x0fTransportLimits\x12\x1f\n" +
+	"\vmax_packets\x18\x01 \x01(\rR\n" +
+	"maxPackets\x12*\n" +
+	"\x11max_payload_bytes\x18\x02 \x01(\rR\x0fmaxPayloadBytes\x12*\n" +
+	"\x11max_encoded_bytes\x18\x03 \x01(\rR\x0fmaxEncodedBytes\"g\n" +
+	"\x14TransportNegotiation\x12\x1a\n" +
+	"\bprotocol\x18\x01 \x01(\tR\bprotocol\x123\n" +
+	"\x06limits\x18\x02 \x01(\v2\x1b.capmesh.v1.TransportLimitsR\x06limits\"\x9c\x02\n" +
 	"\rRegisterAgent\x12\x1b\n" +
 	"\tnode_name\x18\x01 \x01(\tR\bnodeName\x12I\n" +
 	"\n" +
 	"interfaces\x18\x02 \x03(\v2).capmesh.v1.RegisterAgent.InterfacesEntryR\n" +
-	"interfaces\x1a=\n" +
+	"interfaces\x12/\n" +
+	"\x13supported_protocols\x18\x03 \x03(\tR\x12supportedProtocols\x123\n" +
+	"\x06limits\x18\x04 \x01(\v2\x1b.capmesh.v1.TransportLimitsR\x06limits\x1a=\n" +
 	"\x0fInterfacesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\".\n" +
@@ -2514,7 +2786,20 @@ const file_api_capmesh_v1_capture_proto_rawDesc = "" +
 	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x12%\n" +
 	"\x0einterface_name\x18\x03 \x01(\tR\rinterfaceName\x12,\n" +
 	"\apackets\x18\x04 \x03(\v2\x12.capmesh.v1.PacketR\apackets\x121\n" +
-	"\x06source\x18\x05 \x01(\v2\x19.capmesh.v1.CaptureSourceR\x06source\"\xd7\x01\n" +
+	"\x06source\x18\x05 \x01(\v2\x19.capmesh.v1.CaptureSourceR\x06source\"\x84\x03\n" +
+	"\x11PackedPacketBatch\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1b\n" +
+	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x12%\n" +
+	"\x0einterface_name\x18\x03 \x01(\tR\rinterfaceName\x121\n" +
+	"\x06source\x18\x04 \x01(\v2\x19.capmesh.v1.CaptureSourceR\x06source\x12!\n" +
+	"\ftimestamp_ns\x18\x05 \x03(\x03R\vtimestampNs\x12)\n" +
+	"\x10captured_lengths\x18\x06 \x03(\rR\x0fcapturedLengths\x12)\n" +
+	"\x10original_lengths\x18\a \x03(\rR\x0foriginalLengths\x12\x1b\n" +
+	"\tlink_type\x18\b \x01(\rR\blinkType\x12)\n" +
+	"\x10sequence_numbers\x18\t \x03(\x04R\x0fsequenceNumbers\x12\x18\n" +
+	"\apayload\x18\n" +
+	" \x01(\fR\apayload\"\xd7\x01\n" +
 	"\x06Packet\x12!\n" +
 	"\ftimestamp_ns\x18\x01 \x01(\x03R\vtimestampNs\x12'\n" +
 	"\x0fcaptured_length\x18\x02 \x01(\rR\x0ecapturedLength\x12'\n" +
@@ -2693,108 +2978,116 @@ func file_api_capmesh_v1_capture_proto_rawDescGZIP() []byte {
 	return file_api_capmesh_v1_capture_proto_rawDescData
 }
 
-var file_api_capmesh_v1_capture_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
+var file_api_capmesh_v1_capture_proto_msgTypes = make([]protoimpl.MessageInfo, 43)
 var file_api_capmesh_v1_capture_proto_goTypes = []any{
 	(*AgentMessage)(nil),                   // 0: capmesh.v1.AgentMessage
 	(*AgentCommand)(nil),                   // 1: capmesh.v1.AgentCommand
-	(*RegisterAgent)(nil),                  // 2: capmesh.v1.RegisterAgent
-	(*Heartbeat)(nil),                      // 3: capmesh.v1.Heartbeat
-	(*CaptureStatus)(nil),                  // 4: capmesh.v1.CaptureStatus
-	(*StartCapture)(nil),                   // 5: capmesh.v1.StartCapture
-	(*StopCapture)(nil),                    // 6: capmesh.v1.StopCapture
-	(*CaptureSource)(nil),                  // 7: capmesh.v1.CaptureSource
-	(*PacketBatch)(nil),                    // 8: capmesh.v1.PacketBatch
-	(*Packet)(nil),                         // 9: capmesh.v1.Packet
-	(*CreateSessionRequest)(nil),           // 10: capmesh.v1.CreateSessionRequest
-	(*StartContinuousCaptureRequest)(nil),  // 11: capmesh.v1.StartContinuousCaptureRequest
-	(*StopContinuousCaptureRequest)(nil),   // 12: capmesh.v1.StopContinuousCaptureRequest
-	(*GetContinuousCaptureRequest)(nil),    // 13: capmesh.v1.GetContinuousCaptureRequest
-	(*ContinuousCapture)(nil),              // 14: capmesh.v1.ContinuousCapture
-	(*ListAgentsRequest)(nil),              // 15: capmesh.v1.ListAgentsRequest
-	(*ListAgentsResponse)(nil),             // 16: capmesh.v1.ListAgentsResponse
-	(*AgentInfo)(nil),                      // 17: capmesh.v1.AgentInfo
-	(*ListSessionsRequest)(nil),            // 18: capmesh.v1.ListSessionsRequest
-	(*ListSessionsResponse)(nil),           // 19: capmesh.v1.ListSessionsResponse
-	(*ListSessionRecordingsRequest)(nil),   // 20: capmesh.v1.ListSessionRecordingsRequest
-	(*SessionRecordingInfo)(nil),           // 21: capmesh.v1.SessionRecordingInfo
-	(*ListSessionRecordingsResponse)(nil),  // 22: capmesh.v1.ListSessionRecordingsResponse
-	(*CleanSessionRecordingsRequest)(nil),  // 23: capmesh.v1.CleanSessionRecordingsRequest
-	(*RecordingCleanupFailure)(nil),        // 24: capmesh.v1.RecordingCleanupFailure
-	(*CleanSessionRecordingsResponse)(nil), // 25: capmesh.v1.CleanSessionRecordingsResponse
-	(*WorkloadLogTarget)(nil),              // 26: capmesh.v1.WorkloadLogTarget
-	(*StartWorkloadLogCaptureRequest)(nil), // 27: capmesh.v1.StartWorkloadLogCaptureRequest
-	(*StopWorkloadLogCaptureRequest)(nil),  // 28: capmesh.v1.StopWorkloadLogCaptureRequest
-	(*GetWorkloadLogCaptureRequest)(nil),   // 29: capmesh.v1.GetWorkloadLogCaptureRequest
-	(*WorkloadLogCapture)(nil),             // 30: capmesh.v1.WorkloadLogCapture
-	(*CaptureTarget)(nil),                  // 31: capmesh.v1.CaptureTarget
-	(*InterfaceTarget)(nil),                // 32: capmesh.v1.InterfaceTarget
-	(*WorkloadTarget)(nil),                 // 33: capmesh.v1.WorkloadTarget
-	(*StopSessionRequest)(nil),             // 34: capmesh.v1.StopSessionRequest
-	(*GetSessionRequest)(nil),              // 35: capmesh.v1.GetSessionRequest
-	(*StreamPacketsRequest)(nil),           // 36: capmesh.v1.StreamPacketsRequest
-	(*CaptureSession)(nil),                 // 37: capmesh.v1.CaptureSession
-	nil,                                    // 38: capmesh.v1.RegisterAgent.InterfacesEntry
-	nil,                                    // 39: capmesh.v1.AgentInfo.InterfacesEntry
+	(*TransportLimits)(nil),                // 2: capmesh.v1.TransportLimits
+	(*TransportNegotiation)(nil),           // 3: capmesh.v1.TransportNegotiation
+	(*RegisterAgent)(nil),                  // 4: capmesh.v1.RegisterAgent
+	(*Heartbeat)(nil),                      // 5: capmesh.v1.Heartbeat
+	(*CaptureStatus)(nil),                  // 6: capmesh.v1.CaptureStatus
+	(*StartCapture)(nil),                   // 7: capmesh.v1.StartCapture
+	(*StopCapture)(nil),                    // 8: capmesh.v1.StopCapture
+	(*CaptureSource)(nil),                  // 9: capmesh.v1.CaptureSource
+	(*PacketBatch)(nil),                    // 10: capmesh.v1.PacketBatch
+	(*PackedPacketBatch)(nil),              // 11: capmesh.v1.PackedPacketBatch
+	(*Packet)(nil),                         // 12: capmesh.v1.Packet
+	(*CreateSessionRequest)(nil),           // 13: capmesh.v1.CreateSessionRequest
+	(*StartContinuousCaptureRequest)(nil),  // 14: capmesh.v1.StartContinuousCaptureRequest
+	(*StopContinuousCaptureRequest)(nil),   // 15: capmesh.v1.StopContinuousCaptureRequest
+	(*GetContinuousCaptureRequest)(nil),    // 16: capmesh.v1.GetContinuousCaptureRequest
+	(*ContinuousCapture)(nil),              // 17: capmesh.v1.ContinuousCapture
+	(*ListAgentsRequest)(nil),              // 18: capmesh.v1.ListAgentsRequest
+	(*ListAgentsResponse)(nil),             // 19: capmesh.v1.ListAgentsResponse
+	(*AgentInfo)(nil),                      // 20: capmesh.v1.AgentInfo
+	(*ListSessionsRequest)(nil),            // 21: capmesh.v1.ListSessionsRequest
+	(*ListSessionsResponse)(nil),           // 22: capmesh.v1.ListSessionsResponse
+	(*ListSessionRecordingsRequest)(nil),   // 23: capmesh.v1.ListSessionRecordingsRequest
+	(*SessionRecordingInfo)(nil),           // 24: capmesh.v1.SessionRecordingInfo
+	(*ListSessionRecordingsResponse)(nil),  // 25: capmesh.v1.ListSessionRecordingsResponse
+	(*CleanSessionRecordingsRequest)(nil),  // 26: capmesh.v1.CleanSessionRecordingsRequest
+	(*RecordingCleanupFailure)(nil),        // 27: capmesh.v1.RecordingCleanupFailure
+	(*CleanSessionRecordingsResponse)(nil), // 28: capmesh.v1.CleanSessionRecordingsResponse
+	(*WorkloadLogTarget)(nil),              // 29: capmesh.v1.WorkloadLogTarget
+	(*StartWorkloadLogCaptureRequest)(nil), // 30: capmesh.v1.StartWorkloadLogCaptureRequest
+	(*StopWorkloadLogCaptureRequest)(nil),  // 31: capmesh.v1.StopWorkloadLogCaptureRequest
+	(*GetWorkloadLogCaptureRequest)(nil),   // 32: capmesh.v1.GetWorkloadLogCaptureRequest
+	(*WorkloadLogCapture)(nil),             // 33: capmesh.v1.WorkloadLogCapture
+	(*CaptureTarget)(nil),                  // 34: capmesh.v1.CaptureTarget
+	(*InterfaceTarget)(nil),                // 35: capmesh.v1.InterfaceTarget
+	(*WorkloadTarget)(nil),                 // 36: capmesh.v1.WorkloadTarget
+	(*StopSessionRequest)(nil),             // 37: capmesh.v1.StopSessionRequest
+	(*GetSessionRequest)(nil),              // 38: capmesh.v1.GetSessionRequest
+	(*StreamPacketsRequest)(nil),           // 39: capmesh.v1.StreamPacketsRequest
+	(*CaptureSession)(nil),                 // 40: capmesh.v1.CaptureSession
+	nil,                                    // 41: capmesh.v1.RegisterAgent.InterfacesEntry
+	nil,                                    // 42: capmesh.v1.AgentInfo.InterfacesEntry
 }
 var file_api_capmesh_v1_capture_proto_depIdxs = []int32{
-	2,  // 0: capmesh.v1.AgentMessage.register:type_name -> capmesh.v1.RegisterAgent
-	3,  // 1: capmesh.v1.AgentMessage.heartbeat:type_name -> capmesh.v1.Heartbeat
-	4,  // 2: capmesh.v1.AgentMessage.status:type_name -> capmesh.v1.CaptureStatus
-	8,  // 3: capmesh.v1.AgentMessage.batch:type_name -> capmesh.v1.PacketBatch
-	5,  // 4: capmesh.v1.AgentCommand.start:type_name -> capmesh.v1.StartCapture
-	6,  // 5: capmesh.v1.AgentCommand.stop:type_name -> capmesh.v1.StopCapture
-	38, // 6: capmesh.v1.RegisterAgent.interfaces:type_name -> capmesh.v1.RegisterAgent.InterfacesEntry
-	7,  // 7: capmesh.v1.StartCapture.source:type_name -> capmesh.v1.CaptureSource
-	9,  // 8: capmesh.v1.PacketBatch.packets:type_name -> capmesh.v1.Packet
-	7,  // 9: capmesh.v1.PacketBatch.source:type_name -> capmesh.v1.CaptureSource
-	31, // 10: capmesh.v1.CreateSessionRequest.targets:type_name -> capmesh.v1.CaptureTarget
-	31, // 11: capmesh.v1.StartContinuousCaptureRequest.targets:type_name -> capmesh.v1.CaptureTarget
-	17, // 12: capmesh.v1.ListAgentsResponse.agents:type_name -> capmesh.v1.AgentInfo
-	39, // 13: capmesh.v1.AgentInfo.interfaces:type_name -> capmesh.v1.AgentInfo.InterfacesEntry
-	37, // 14: capmesh.v1.ListSessionsResponse.sessions:type_name -> capmesh.v1.CaptureSession
-	21, // 15: capmesh.v1.ListSessionRecordingsResponse.recordings:type_name -> capmesh.v1.SessionRecordingInfo
-	21, // 16: capmesh.v1.CleanSessionRecordingsResponse.deleted:type_name -> capmesh.v1.SessionRecordingInfo
-	24, // 17: capmesh.v1.CleanSessionRecordingsResponse.failures:type_name -> capmesh.v1.RecordingCleanupFailure
-	26, // 18: capmesh.v1.StartWorkloadLogCaptureRequest.targets:type_name -> capmesh.v1.WorkloadLogTarget
-	26, // 19: capmesh.v1.WorkloadLogCapture.targets:type_name -> capmesh.v1.WorkloadLogTarget
-	32, // 20: capmesh.v1.CaptureTarget.interface_target:type_name -> capmesh.v1.InterfaceTarget
-	33, // 21: capmesh.v1.CaptureTarget.workload_target:type_name -> capmesh.v1.WorkloadTarget
-	31, // 22: capmesh.v1.CaptureSession.targets:type_name -> capmesh.v1.CaptureTarget
-	0,  // 23: capmesh.v1.AgentService.Connect:input_type -> capmesh.v1.AgentMessage
-	10, // 24: capmesh.v1.CaptureService.CreateSession:input_type -> capmesh.v1.CreateSessionRequest
-	34, // 25: capmesh.v1.CaptureService.StopSession:input_type -> capmesh.v1.StopSessionRequest
-	35, // 26: capmesh.v1.CaptureService.GetSession:input_type -> capmesh.v1.GetSessionRequest
-	36, // 27: capmesh.v1.CaptureService.StreamPackets:input_type -> capmesh.v1.StreamPacketsRequest
-	11, // 28: capmesh.v1.CaptureService.StartContinuousCapture:input_type -> capmesh.v1.StartContinuousCaptureRequest
-	12, // 29: capmesh.v1.CaptureService.StopContinuousCapture:input_type -> capmesh.v1.StopContinuousCaptureRequest
-	13, // 30: capmesh.v1.CaptureService.GetContinuousCapture:input_type -> capmesh.v1.GetContinuousCaptureRequest
-	15, // 31: capmesh.v1.CaptureService.ListAgents:input_type -> capmesh.v1.ListAgentsRequest
-	18, // 32: capmesh.v1.CaptureService.ListSessions:input_type -> capmesh.v1.ListSessionsRequest
-	27, // 33: capmesh.v1.CaptureService.StartWorkloadLogCapture:input_type -> capmesh.v1.StartWorkloadLogCaptureRequest
-	28, // 34: capmesh.v1.CaptureService.StopWorkloadLogCapture:input_type -> capmesh.v1.StopWorkloadLogCaptureRequest
-	29, // 35: capmesh.v1.CaptureService.GetWorkloadLogCapture:input_type -> capmesh.v1.GetWorkloadLogCaptureRequest
-	20, // 36: capmesh.v1.CaptureService.ListSessionRecordings:input_type -> capmesh.v1.ListSessionRecordingsRequest
-	23, // 37: capmesh.v1.CaptureService.CleanSessionRecordings:input_type -> capmesh.v1.CleanSessionRecordingsRequest
-	1,  // 38: capmesh.v1.AgentService.Connect:output_type -> capmesh.v1.AgentCommand
-	37, // 39: capmesh.v1.CaptureService.CreateSession:output_type -> capmesh.v1.CaptureSession
-	37, // 40: capmesh.v1.CaptureService.StopSession:output_type -> capmesh.v1.CaptureSession
-	37, // 41: capmesh.v1.CaptureService.GetSession:output_type -> capmesh.v1.CaptureSession
-	8,  // 42: capmesh.v1.CaptureService.StreamPackets:output_type -> capmesh.v1.PacketBatch
-	14, // 43: capmesh.v1.CaptureService.StartContinuousCapture:output_type -> capmesh.v1.ContinuousCapture
-	14, // 44: capmesh.v1.CaptureService.StopContinuousCapture:output_type -> capmesh.v1.ContinuousCapture
-	14, // 45: capmesh.v1.CaptureService.GetContinuousCapture:output_type -> capmesh.v1.ContinuousCapture
-	16, // 46: capmesh.v1.CaptureService.ListAgents:output_type -> capmesh.v1.ListAgentsResponse
-	19, // 47: capmesh.v1.CaptureService.ListSessions:output_type -> capmesh.v1.ListSessionsResponse
-	30, // 48: capmesh.v1.CaptureService.StartWorkloadLogCapture:output_type -> capmesh.v1.WorkloadLogCapture
-	30, // 49: capmesh.v1.CaptureService.StopWorkloadLogCapture:output_type -> capmesh.v1.WorkloadLogCapture
-	30, // 50: capmesh.v1.CaptureService.GetWorkloadLogCapture:output_type -> capmesh.v1.WorkloadLogCapture
-	22, // 51: capmesh.v1.CaptureService.ListSessionRecordings:output_type -> capmesh.v1.ListSessionRecordingsResponse
-	25, // 52: capmesh.v1.CaptureService.CleanSessionRecordings:output_type -> capmesh.v1.CleanSessionRecordingsResponse
-	38, // [38:53] is the sub-list for method output_type
-	23, // [23:38] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	4,  // 0: capmesh.v1.AgentMessage.register:type_name -> capmesh.v1.RegisterAgent
+	5,  // 1: capmesh.v1.AgentMessage.heartbeat:type_name -> capmesh.v1.Heartbeat
+	6,  // 2: capmesh.v1.AgentMessage.status:type_name -> capmesh.v1.CaptureStatus
+	10, // 3: capmesh.v1.AgentMessage.batch:type_name -> capmesh.v1.PacketBatch
+	11, // 4: capmesh.v1.AgentMessage.packed_batch:type_name -> capmesh.v1.PackedPacketBatch
+	7,  // 5: capmesh.v1.AgentCommand.start:type_name -> capmesh.v1.StartCapture
+	8,  // 6: capmesh.v1.AgentCommand.stop:type_name -> capmesh.v1.StopCapture
+	3,  // 7: capmesh.v1.AgentCommand.transport_negotiation:type_name -> capmesh.v1.TransportNegotiation
+	2,  // 8: capmesh.v1.TransportNegotiation.limits:type_name -> capmesh.v1.TransportLimits
+	41, // 9: capmesh.v1.RegisterAgent.interfaces:type_name -> capmesh.v1.RegisterAgent.InterfacesEntry
+	2,  // 10: capmesh.v1.RegisterAgent.limits:type_name -> capmesh.v1.TransportLimits
+	9,  // 11: capmesh.v1.StartCapture.source:type_name -> capmesh.v1.CaptureSource
+	12, // 12: capmesh.v1.PacketBatch.packets:type_name -> capmesh.v1.Packet
+	9,  // 13: capmesh.v1.PacketBatch.source:type_name -> capmesh.v1.CaptureSource
+	9,  // 14: capmesh.v1.PackedPacketBatch.source:type_name -> capmesh.v1.CaptureSource
+	34, // 15: capmesh.v1.CreateSessionRequest.targets:type_name -> capmesh.v1.CaptureTarget
+	34, // 16: capmesh.v1.StartContinuousCaptureRequest.targets:type_name -> capmesh.v1.CaptureTarget
+	20, // 17: capmesh.v1.ListAgentsResponse.agents:type_name -> capmesh.v1.AgentInfo
+	42, // 18: capmesh.v1.AgentInfo.interfaces:type_name -> capmesh.v1.AgentInfo.InterfacesEntry
+	40, // 19: capmesh.v1.ListSessionsResponse.sessions:type_name -> capmesh.v1.CaptureSession
+	24, // 20: capmesh.v1.ListSessionRecordingsResponse.recordings:type_name -> capmesh.v1.SessionRecordingInfo
+	24, // 21: capmesh.v1.CleanSessionRecordingsResponse.deleted:type_name -> capmesh.v1.SessionRecordingInfo
+	27, // 22: capmesh.v1.CleanSessionRecordingsResponse.failures:type_name -> capmesh.v1.RecordingCleanupFailure
+	29, // 23: capmesh.v1.StartWorkloadLogCaptureRequest.targets:type_name -> capmesh.v1.WorkloadLogTarget
+	29, // 24: capmesh.v1.WorkloadLogCapture.targets:type_name -> capmesh.v1.WorkloadLogTarget
+	35, // 25: capmesh.v1.CaptureTarget.interface_target:type_name -> capmesh.v1.InterfaceTarget
+	36, // 26: capmesh.v1.CaptureTarget.workload_target:type_name -> capmesh.v1.WorkloadTarget
+	34, // 27: capmesh.v1.CaptureSession.targets:type_name -> capmesh.v1.CaptureTarget
+	0,  // 28: capmesh.v1.AgentService.Connect:input_type -> capmesh.v1.AgentMessage
+	13, // 29: capmesh.v1.CaptureService.CreateSession:input_type -> capmesh.v1.CreateSessionRequest
+	37, // 30: capmesh.v1.CaptureService.StopSession:input_type -> capmesh.v1.StopSessionRequest
+	38, // 31: capmesh.v1.CaptureService.GetSession:input_type -> capmesh.v1.GetSessionRequest
+	39, // 32: capmesh.v1.CaptureService.StreamPackets:input_type -> capmesh.v1.StreamPacketsRequest
+	14, // 33: capmesh.v1.CaptureService.StartContinuousCapture:input_type -> capmesh.v1.StartContinuousCaptureRequest
+	15, // 34: capmesh.v1.CaptureService.StopContinuousCapture:input_type -> capmesh.v1.StopContinuousCaptureRequest
+	16, // 35: capmesh.v1.CaptureService.GetContinuousCapture:input_type -> capmesh.v1.GetContinuousCaptureRequest
+	18, // 36: capmesh.v1.CaptureService.ListAgents:input_type -> capmesh.v1.ListAgentsRequest
+	21, // 37: capmesh.v1.CaptureService.ListSessions:input_type -> capmesh.v1.ListSessionsRequest
+	30, // 38: capmesh.v1.CaptureService.StartWorkloadLogCapture:input_type -> capmesh.v1.StartWorkloadLogCaptureRequest
+	31, // 39: capmesh.v1.CaptureService.StopWorkloadLogCapture:input_type -> capmesh.v1.StopWorkloadLogCaptureRequest
+	32, // 40: capmesh.v1.CaptureService.GetWorkloadLogCapture:input_type -> capmesh.v1.GetWorkloadLogCaptureRequest
+	23, // 41: capmesh.v1.CaptureService.ListSessionRecordings:input_type -> capmesh.v1.ListSessionRecordingsRequest
+	26, // 42: capmesh.v1.CaptureService.CleanSessionRecordings:input_type -> capmesh.v1.CleanSessionRecordingsRequest
+	1,  // 43: capmesh.v1.AgentService.Connect:output_type -> capmesh.v1.AgentCommand
+	40, // 44: capmesh.v1.CaptureService.CreateSession:output_type -> capmesh.v1.CaptureSession
+	40, // 45: capmesh.v1.CaptureService.StopSession:output_type -> capmesh.v1.CaptureSession
+	40, // 46: capmesh.v1.CaptureService.GetSession:output_type -> capmesh.v1.CaptureSession
+	10, // 47: capmesh.v1.CaptureService.StreamPackets:output_type -> capmesh.v1.PacketBatch
+	17, // 48: capmesh.v1.CaptureService.StartContinuousCapture:output_type -> capmesh.v1.ContinuousCapture
+	17, // 49: capmesh.v1.CaptureService.StopContinuousCapture:output_type -> capmesh.v1.ContinuousCapture
+	17, // 50: capmesh.v1.CaptureService.GetContinuousCapture:output_type -> capmesh.v1.ContinuousCapture
+	19, // 51: capmesh.v1.CaptureService.ListAgents:output_type -> capmesh.v1.ListAgentsResponse
+	22, // 52: capmesh.v1.CaptureService.ListSessions:output_type -> capmesh.v1.ListSessionsResponse
+	33, // 53: capmesh.v1.CaptureService.StartWorkloadLogCapture:output_type -> capmesh.v1.WorkloadLogCapture
+	33, // 54: capmesh.v1.CaptureService.StopWorkloadLogCapture:output_type -> capmesh.v1.WorkloadLogCapture
+	33, // 55: capmesh.v1.CaptureService.GetWorkloadLogCapture:output_type -> capmesh.v1.WorkloadLogCapture
+	25, // 56: capmesh.v1.CaptureService.ListSessionRecordings:output_type -> capmesh.v1.ListSessionRecordingsResponse
+	28, // 57: capmesh.v1.CaptureService.CleanSessionRecordings:output_type -> capmesh.v1.CleanSessionRecordingsResponse
+	43, // [43:58] is the sub-list for method output_type
+	28, // [28:43] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_api_capmesh_v1_capture_proto_init() }
@@ -2808,7 +3101,7 @@ func file_api_capmesh_v1_capture_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_capmesh_v1_capture_proto_rawDesc), len(file_api_capmesh_v1_capture_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   40,
+			NumMessages:   43,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

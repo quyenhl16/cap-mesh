@@ -157,6 +157,13 @@ type AgentReporter interface {
 	SendStatus(context.Context, string, string, string, string) error
 }
 
+// SourceErrorObserver is optionally implemented by an AgentReporter to isolate
+// per-source encoding and limit errors without closing the node connection.
+type SourceErrorObserver interface {
+	WatchSourceErrors(sessionID, sourceID string) (uint64, <-chan error, func())
+	ValidateSourceLimits(maxPackets, maxBytes int, source domain.CaptureSource) error
+}
+
 type CaptureProgress struct {
 	SessionID       string
 	SourceID        string

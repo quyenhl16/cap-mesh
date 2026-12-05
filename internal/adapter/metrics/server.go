@@ -25,8 +25,15 @@ type Server struct {
 	rebatchPackets     prometheus.Histogram
 	rebatchBytes       prometheus.Histogram
 	rebatchAge         prometheus.Histogram
-	rebatchFlushes     *prometheus.CounterVec
-	sampleEvery        uint64
+	rebatchFlushes            *prometheus.CounterVec
+	transportConnections      *prometheus.GaugeVec
+	transportSelections       *prometheus.CounterVec
+	transportBatches          *prometheus.CounterVec
+	transportPackets          *prometheus.CounterVec
+	transportDecodeDuration   *prometheus.HistogramVec
+	transportEncodedBytes     *prometheus.HistogramVec
+	transportValidationErrors *prometheus.CounterVec
+	sampleEvery               uint64
 }
 
 func NewServer(registerer prometheus.Registerer) *Server {
@@ -56,10 +63,17 @@ func NewServerWithSampling(registerer prometheus.Registerer, sampleEvery uint64)
 		rebatchPackets:     prometheus.NewHistogram(prometheus.HistogramOpts{Name: "capmesh_server_rebatch_packets", Help: "Packets per immutable batch emitted after reorder.", Buckets: prometheus.ExponentialBuckets(1, 2, 11)}),
 		rebatchBytes:       prometheus.NewHistogram(prometheus.HistogramOpts{Name: "capmesh_server_rebatch_bytes", Help: "Captured bytes per immutable batch emitted after reorder.", Buckets: prometheus.ExponentialBuckets(1024, 2, 13)}),
 		rebatchAge:         prometheus.NewHistogram(prometheus.HistogramOpts{Name: "capmesh_server_rebatch_age_seconds", Help: "Time from receiving the oldest packet until its immutable batch is emitted.", Buckets: prometheus.ExponentialBuckets(10e-6, 2, 18)}),
-		rebatchFlushes:     prometheus.NewCounterVec(prometheus.CounterOpts{Name: "capmesh_server_rebatch_flush_total", Help: "Immutable reorder batches emitted by flush reason."}, []string{"reason"}),
-		sampleEvery:        sampleEvery,
+		rebatchFlushes:            prometheus.NewCounterVec(prometheus.CounterOpts{Name: "capmesh_server_rebatch_flush_total", Help: "Immutable reorder batches emitted by flush reason."}, []string{"reason"}),
+		transportConnections:      prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "capmesh_server_transport_connections", Help: "Current connected agents by negotiated transport protocol."}, []string{"protocol"}),
+		transportSelections:       prometheus.NewCounterVec(prometheus.CounterOpts{Name: "capmesh_server_transport_selections_total", Help: "Agent transport protocol negotiations completed by selected protocol."}, []string{"protocol"}),
+		transportBatches:          prometheus.NewCounterVec(prometheus.CounterOpts{Name: "capmesh_server_transport_batches_received_total", Help: "Packet batches received from agents by transport protocol."}, []string{"protocol"}),
+		transportPackets:          prometheus.NewCounterVec(prometheus.CounterOpts{Name: "capmesh_server_transport_packets_received_total", Help: "Packets received from agents by transport protocol."}, []string{"protocol"}),
+		transportDecodeDuration:   prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "capmesh_server_transport_decode_duration_seconds", Help: "Sampled time spent validating and decoding agent batches by protocol.", Buckets: prometheus.ExponentialBuckets(1e-6, 2, 18)}, []string{"protocol"}),
+		transportEncodedBytes:     prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "capmesh_server_transport_encoded_bytes", Help: "Sampled encoded AgentMessage byte size by transport protocol.", Buckets: prometheus.ExponentialBuckets(256, 2, 16)}, []string{"protocol"}),
+		transportValidationErrors: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "capmesh_server_transport_validation_errors_total", Help: "Agent transport validation errors by reason."}, []string{"reason"}),
+		sampleEvery:               sampleEvery,
 	}
-	registerer.MustRegister(m.received, m.emitted, m.batches, m.batchPackets, m.batchBytes, m.sequenceGapEvents, m.sequenceGapPackets, m.late, m.subscriberDrops, m.subscribers, m.reorderSize, m.reorderWait, m.fanoutDuration, m.fanoutDeliveries, m.queueUsage, m.rebatchPackets, m.rebatchBytes, m.rebatchAge, m.rebatchFlushes)
+	registerer.MustRegister(m.received, m.emitted, m.batches, m.batchPackets, m.batchBytes, m.sequenceGapEvents, m.sequenceGapPackets, m.late, m.subscriberDrops, m.subscribers, m.reorderSize, m.reorderWait, m.fanoutDuration, m.fanoutDeliveries, m.queueUsage, m.rebatchPackets, m.rebatchBytes, m.rebatchAge, m.rebatchFlushes, m.transportConnections, m.transportSelections, m.transportBatches, m.transportPackets, m.transportDecodeDuration, m.transportEncodedBytes, m.transportValidationErrors)
 	return m
 }
 
@@ -94,6 +108,30 @@ func (m *Server) ObserveRebatch(packets, bytes int, age time.Duration, reason st
 	m.rebatchBytes.Observe(float64(bytes))
 	m.rebatchAge.Observe(age.Seconds())
 	m.rebatchFlushes.WithLabelValues(reason).Inc()
+}
+
+func (m *Server) TransportConnectionOpened(protocol string) {
+	m.transportConnections.WithLabelValues(protocol).Inc()
+	m.transportSelections.WithLabelValues(protocol).Inc()
+}
+
+func (m *Server) TransportConnectionClosed(protocol string) {
+	m.transportConnections.WithLabelValues(protocol).Dec()
+}
+
+func (m *Server) ObserveTransportBatch(protocol string, packets int, encodedBytes int, decodeDuration time.Duration, sampled bool) {
+	m.transportBatches.WithLabelValues(protocol).Inc()
+	m.transportPackets.WithLabelValues(protocol).Add(float64(packets))
+	if sampled {
+		m.transportDecodeDuration.WithLabelValues(protocol).Observe(decodeDuration.Seconds())
+		if encodedBytes > 0 {
+			m.transportEncodedBytes.WithLabelValues(protocol).Observe(float64(encodedBytes))
+		}
+	}
+}
+
+func (m *Server) TransportValidationError(reason string) {
+	m.transportValidationErrors.WithLabelValues(reason).Inc()
 }
 
 type Noop struct{}

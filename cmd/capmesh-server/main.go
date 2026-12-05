@@ -18,6 +18,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	capmeshv1 "github.com/quyenhl16/cap-mesh/api/capmesh/v1"
 	"github.com/quyenhl16/cap-mesh/internal/adapter/envconfig"
+	"github.com/quyenhl16/cap-mesh/internal/adapter/grpcapi"
 	"github.com/quyenhl16/cap-mesh/internal/adapter/grpcserver"
 	"github.com/quyenhl16/cap-mesh/internal/adapter/kubernetes"
 	"github.com/quyenhl16/cap-mesh/internal/adapter/logrecording"
@@ -42,7 +43,8 @@ func main() {
 	metricsSampleEvery := flag.Uint64("metrics-sample-every", 1024, "sample one in every N packets for per-packet latency metrics")
 	rebatchMaxPackets := flag.Int("rebatch-max-packets", 256, "maximum packets per batch emitted after reorder")
 	rebatchMaxBytes := flag.Int("rebatch-max-bytes", 1024*1024, "maximum captured bytes per batch emitted after reorder")
-	rebatchMaxDelay := flag.Duration("rebatch-max-delay", time.Millisecond, "maximum additional delay used to coalesce reordered packets")
+	rebatchMaxDelay := flag.Duration("rebatch-max-delay", 10*time.Millisecond, "maximum additional delay used to coalesce reordered packets")
+	packedTransportEnabled := flag.Bool("packed-transport", true, "enable packed transport protocol v2 for compatible agents")
 	token := flag.String("token", os.Getenv("CAPMESH_TOKEN"), "shared bearer token")
 	adminToken := flag.String("admin-token", os.Getenv("CAPMESH_ADMIN_TOKEN"), "bearer token allowed to create, view, and stop sessions")
 	viewerToken := flag.String("viewer-token", os.Getenv("CAPMESH_VIEWER_TOKEN"), "bearer token allowed to view sessions and packets")
@@ -63,7 +65,8 @@ func main() {
 		"CAPMESH_METRICS_SAMPLE_EVERY":         "metrics-sample-every",
 		"CAPMESH_SERVER_REBATCH_MAX_PACKETS":   "rebatch-max-packets",
 		"CAPMESH_SERVER_REBATCH_MAX_BYTES":     "rebatch-max-bytes",
-		"CAPMESH_SERVER_REBATCH_MAX_DELAY":     "rebatch-max-delay",
+		"CAPMESH_SERVER_REBATCH_MAX_DELAY":        "rebatch-max-delay",
+		"CAPMESH_SERVER_PACKED_TRANSPORT_ENABLED": "packed-transport",
 		"CAPMESH_TLS_CERT":                     "tls-cert",
 		"CAPMESH_TLS_KEY":                      "tls-key",
 		"CAPMESH_SUBSCRIBER_QUEUE_SIZE":        "subscriber-queue-size",
@@ -218,7 +221,12 @@ func main() {
 	if *token == "" && *adminToken == "" && *viewerToken == "" && *agentToken == "" {
 		logger.Warn("authentication is disabled; use only for local development")
 	}
-	options := []grpc.ServerOption{grpc.UnaryInterceptor(grpcserver.UnaryAuth(auth)), grpc.StreamInterceptor(grpcserver.StreamAuth(auth))}
+	serverTransportLimits := grpcapi.DefaultTransportLimits()
+	options := []grpc.ServerOption{
+		grpc.MaxRecvMsgSize(int(serverTransportLimits.MaxEncodedBytes)),
+		grpc.UnaryInterceptor(grpcserver.UnaryAuth(auth)),
+		grpc.StreamInterceptor(grpcserver.StreamAuth(auth)),
+	}
 	if (*tlsCert == "") != (*tlsKey == "") {
 		logger.Error("both --tls-cert and --tls-key are required")
 		os.Exit(2)
@@ -235,6 +243,8 @@ func main() {
 	}
 	grpcServer := grpc.NewServer(options...)
 	agentServer := grpcserver.NewAgentServer(agents, packetService, logger)
+	agentServer.SetPackedTransportEnabled(*packedTransportEnabled)
+	agentServer.SetTransportLimits(serverTransportLimits)
 	agentServer.SetMetrics(serverMetrics)
 	agentServer.OnCaptureStatus(sessions.CaptureStatus)
 	capmeshv1.RegisterAgentServiceServer(grpcServer, agentServer)

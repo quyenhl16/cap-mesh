@@ -8,19 +8,62 @@ import (
 )
 
 func PacketBatchToProto(batch domain.PacketBatch) *capmeshv1.PacketBatch {
-	out := &capmeshv1.PacketBatch{SessionId: batch.SessionID, NodeName: batch.NodeName, InterfaceName: batch.InterfaceName, Source: CaptureSourceToProto(batch.Source), Packets: make([]*capmeshv1.Packet, 0, len(batch.Packets))}
-	for _, packet := range batch.Packets {
-		out.Packets = append(out.Packets, &capmeshv1.Packet{TimestampNs: packet.Timestamp.UnixNano(), CapturedLength: packet.CapturedLength, OriginalLength: packet.OriginalLength, LinkType: packet.LinkType, SequenceNumber: packet.SequenceNumber, Data: packet.Data})
+	n := len(batch.Packets)
+	out := &capmeshv1.PacketBatch{
+		SessionId:     batch.SessionID,
+		NodeName:      batch.NodeName,
+		InterfaceName: batch.InterfaceName,
+		Source:        CaptureSourceToProto(batch.Source),
+	}
+	if n > 0 {
+		items := make([]capmeshv1.Packet, n)
+		ptrs := make([]*capmeshv1.Packet, n)
+		for i, packet := range batch.Packets {
+			items[i] = capmeshv1.Packet{
+				TimestampNs:    packet.Timestamp.UnixNano(),
+				CapturedLength: packet.CapturedLength,
+				OriginalLength: packet.OriginalLength,
+				LinkType:       packet.LinkType,
+				SequenceNumber: packet.SequenceNumber,
+				Data:           packet.Data,
+			}
+			ptrs[i] = &items[i]
+		}
+		out.Packets = ptrs
 	}
 	return out
 }
 
+// PacketBatchFromProto converts a protobuf PacketBatch to an immutable
+// domain.PacketBatch without copying packet payloads. Callers must treat the
+// returned Data slices as immutable and must not reuse the input protobuf
+// message after conversion.
 func PacketBatchFromProto(batch *capmeshv1.PacketBatch) domain.PacketBatch {
-	out := domain.PacketBatch{SessionID: batch.GetSessionId(), NodeName: batch.GetNodeName(), InterfaceName: batch.GetInterfaceName(), Source: CaptureSourceFromProto(batch.GetSource()), Packets: make([]domain.Packet, 0, len(batch.GetPackets()))}
-	for _, packet := range batch.GetPackets() {
-		out.Packets = append(out.Packets, domain.Packet{Timestamp: time.Unix(0, packet.GetTimestampNs()), CapturedLength: packet.GetCapturedLength(), OriginalLength: packet.GetOriginalLength(), LinkType: packet.GetLinkType(), SequenceNumber: packet.GetSequenceNumber(), Data: append([]byte(nil), packet.GetData()...)})
+	protoPackets := batch.GetPackets()
+	packets := make([]domain.Packet, len(protoPackets))
+	for i, packet := range protoPackets {
+		data := packet.GetData()
+		if len(data) > 0 {
+			data = data[:len(data):len(data)]
+		} else {
+			data = nil
+		}
+		packets[i] = domain.Packet{
+			Timestamp:      time.Unix(0, packet.GetTimestampNs()),
+			CapturedLength: packet.GetCapturedLength(),
+			OriginalLength: packet.GetOriginalLength(),
+			LinkType:       packet.GetLinkType(),
+			SequenceNumber: packet.GetSequenceNumber(),
+			Data:           data,
+		}
 	}
-	return out
+	return domain.PacketBatch{
+		SessionID:     batch.GetSessionId(),
+		NodeName:      batch.GetNodeName(),
+		InterfaceName: batch.GetInterfaceName(),
+		Source:        CaptureSourceFromProto(batch.GetSource()),
+		Packets:       packets,
+	}
 }
 
 func SessionToProto(session domain.Session) *capmeshv1.CaptureSession {
