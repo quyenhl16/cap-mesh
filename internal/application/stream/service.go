@@ -45,7 +45,7 @@ type subscriber struct {
 }
 
 func NewService(metrics ports.Metrics) *Service {
-	return NewServiceWithRebatch(metrics, RebatchConfig{MaxPackets: 256, MaxBytes: 1024 * 1024, MaxDelay: time.Millisecond})
+	return NewServiceWithRebatch(metrics, RebatchConfig{MaxPackets: 256, MaxBytes: 1024 * 1024, MaxDelay: 10 * time.Millisecond})
 }
 
 func NewServiceWithRebatch(metrics ports.Metrics, config RebatchConfig) *Service {

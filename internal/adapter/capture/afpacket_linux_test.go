@@ -74,3 +74,46 @@ func TestAppendCapturedPacketRestoresVLANWithoutIntermediateBuffer(t *testing.T)
 		t.Fatalf("ether type moved incorrectly: %v", packet[16:18])
 	}
 }
+
+func TestAFPacketSlabIsolationAcrossBatches(t *testing.T) {
+	request := ports.CaptureRequest{Snaplen: 65535, MaxPackets: 256, MaxBytes: 1024 * 1024, MaxDelay: time.Millisecond}
+	batch := newAFPacketBatch(request)
+
+	p1 := batch.copyPacket([]byte{1, 2, 3, 4}, gopacket.CaptureInfo{CaptureLength: 4, Length: 4}, request.Snaplen, 4)
+	batch.appendPacket(domain.Packet{SequenceNumber: 1, Data: p1})
+	flushed1 := batch.takePackets()
+	batch.resetAfterFlush()
+
+	p2 := batch.copyPacket([]byte{5, 6, 7, 8}, gopacket.CaptureInfo{CaptureLength: 4, Length: 4}, request.Snaplen, 4)
+	batch.appendPacket(domain.Packet{SequenceNumber: 2, Data: p2})
+	flushed2 := batch.takePackets()
+	batch.resetAfterFlush()
+
+	if cap(flushed1) != len(flushed1) {
+		t.Fatalf("flushed1 packet slice cap=%d, want len=%d", cap(flushed1), len(flushed1))
+	}
+	if cap(flushed1[0].Data) != len(flushed1[0].Data) {
+		t.Fatalf("flushed1 payload cap=%d, want len=%d", cap(flushed1[0].Data), len(flushed1[0].Data))
+	}
+	// Appending to flushed1 must not overwrite flushed2's backing memory.
+	_ = append(flushed1, domain.Packet{SequenceNumber: 99})
+	_ = append(flushed1[0].Data, 0xff, 0xff)
+	if flushed2[0].SequenceNumber != 2 || flushed2[0].Data[0] != 5 || flushed2[0].Data[3] != 8 {
+		t.Fatalf("flushed2 mutated via flushed1 append: %#v", flushed2[0])
+	}
+}
+
+func BenchmarkAFPacketSmallBatchFlush(b *testing.B) {
+	request := ports.CaptureRequest{Snaplen: 65535, MaxPackets: 256, MaxBytes: 1024 * 1024, MaxDelay: time.Millisecond}
+	payload := make([]byte, 512)
+	info := gopacket.CaptureInfo{CaptureLength: 512, Length: 512}
+	batch := newAFPacketBatch(request)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		data := batch.copyPacket(payload, info, request.Snaplen, len(payload))
+		batch.appendPacket(domain.Packet{CapturedLength: 512, OriginalLength: 512, Data: data})
+		_ = batch.takePackets()
+		batch.resetAfterFlush()
+	}
+}

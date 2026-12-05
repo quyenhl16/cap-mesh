@@ -67,8 +67,8 @@ func DefaultAFPacketConfig() AFPacketConfig {
 		RingSize:      defaultRingSize,
 		BlockSize:     defaultBlockSize,
 		FrameSize:     defaultFrameSize,
-		BlockTimeout:  time.Millisecond,
-		PollTimeout:   time.Millisecond,
+		BlockTimeout:  10 * time.Millisecond,
+		PollTimeout:   10 * time.Millisecond,
 		StatsInterval: defaultStatsPeriod,
 	}
 }

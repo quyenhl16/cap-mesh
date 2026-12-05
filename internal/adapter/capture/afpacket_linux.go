@@ -139,15 +139,15 @@ func (a *AFPacket) captureLoop(ctx context.Context, handle afpacketReader, reque
 			return true
 		}
 		captured := domain.CapturedBatch{
-			Packets:       batch.packets,
+			Packets:       batch.takePackets(),
 			CapturedBytes: batch.bytes,
 			StartedAt:     batch.startedAt,
 			BuildDuration: time.Since(batch.startedAt),
 			FlushReason:   reason,
 		}
+		batch.resetAfterFlush()
 		select {
 		case batches <- captured:
-			batch = newAFPacketBatch(request)
 			return true
 		case <-ctx.Done():
 			return false
@@ -187,14 +187,13 @@ func (a *AFPacket) captureLoop(ctx context.Context, handle afpacketReader, reque
 		if len(batch.packets) == 0 {
 			batch.startedAt = time.Now()
 		}
-		var packetData []byte
-		batch.arena, packetData = appendCapturedPacket(batch.arena, data, captureInfo, request.Snaplen)
+		packetData := batch.copyPacket(data, captureInfo, request.Snaplen, packetLength)
 		originalLength := captureInfo.Length
 		if originalLength < len(packetData) {
 			originalLength = len(packetData)
 		}
 		sequence++
-		batch.packets = append(batch.packets, domain.Packet{
+		batch.appendPacket(domain.Packet{
 			Timestamp:      captureInfo.Timestamp,
 			CapturedLength: uint32(len(packetData)),
 			OriginalLength: uint32(originalLength),
@@ -228,20 +227,34 @@ func capturedPacketLength(data []byte, captureInfo gopacket.CaptureInfo, snaplen
 
 func appendCapturedPacket(arena, data []byte, captureInfo gopacket.CaptureInfo, snaplen uint32) ([]byte, []byte) {
 	start := len(arena)
+	limit := int(snaplen)
 	vlan := packetVLAN(captureInfo)
 	if vlan >= 0 && len(data) >= 12 {
-		arena = append(arena, data[:12]...)
-		arena = append(arena, 0x81, 0x00, byte(vlan>>8), byte(vlan))
-		arena = append(arena, data[12:]...)
+		if limit <= 12 {
+			arena = append(arena, data[:limit]...)
+		} else {
+			arena = append(arena, data[:12]...)
+			tag := [4]byte{0x81, 0x00, byte(vlan >> 8), byte(vlan)}
+			rem := limit - 12
+			if rem < 4 {
+				arena = append(arena, tag[:rem]...)
+			} else {
+				arena = append(arena, tag[:]...)
+				rest := data[12:]
+				if len(rest) > rem-4 {
+					rest = rest[:rem-4]
+				}
+				arena = append(arena, rest...)
+			}
+		}
 	} else {
+		if len(data) > limit {
+			data = data[:limit]
+		}
 		arena = append(arena, data...)
 	}
 	end := len(arena)
-	if maximum := start + int(snaplen); end > maximum {
-		end = maximum
-		arena = arena[:end]
-	}
-	return arena, arena[start:end]
+	return arena, arena[start:end:end]
 }
 
 func packetVLAN(captureInfo gopacket.CaptureInfo) int {
@@ -253,26 +266,66 @@ func packetVLAN(captureInfo gopacket.CaptureInfo) int {
 	return -1
 }
 
+const defaultByteSlabCapacity = 256 * 1024
+
 type afpacketBatch struct {
-	packets   []domain.Packet
-	arena     []byte
-	bytes     int
-	startedAt time.Time
+	packets    []domain.Packet
+	arena      []byte
+	pktSlabCap int
+	arenaCap   int
+	bytes      int
+	startedAt  time.Time
 }
 
 func newAFPacketBatch(request ports.CaptureRequest) afpacketBatch {
 	packetCapacity := request.MaxPackets
+	if packetCapacity < 256 {
+		packetCapacity = 256
+	}
 	if packetCapacity > 1024 {
 		packetCapacity = 1024
 	}
 	arenaCapacity := request.MaxBytes
-	if request.MaxPackets <= request.MaxBytes/int(request.Snaplen) {
-		if maximumUseful := request.MaxPackets * int(request.Snaplen); maximumUseful < arenaCapacity {
-			arenaCapacity = maximumUseful
-		}
+	if arenaCapacity <= 0 || arenaCapacity > defaultByteSlabCapacity {
+		arenaCapacity = defaultByteSlabCapacity
+	}
+	if int(request.Snaplen) > arenaCapacity {
+		arenaCapacity = int(request.Snaplen)
 	}
 	return afpacketBatch{
-		packets: make([]domain.Packet, 0, packetCapacity),
-		arena:   make([]byte, 0, arenaCapacity),
+		pktSlabCap: packetCapacity,
+		arenaCap:   arenaCapacity,
 	}
+}
+
+func (b *afpacketBatch) copyPacket(data []byte, captureInfo gopacket.CaptureInfo, snaplen uint32, needed int) []byte {
+	if cap(b.arena)-len(b.arena) < needed {
+		alloc := b.arenaCap
+		if needed > alloc {
+			alloc = needed
+		}
+		b.arena = make([]byte, 0, alloc)
+	}
+	var packetData []byte
+	b.arena, packetData = appendCapturedPacket(b.arena, data, captureInfo, snaplen)
+	return packetData
+}
+
+func (b *afpacketBatch) appendPacket(packet domain.Packet) {
+	if len(b.packets) == 0 && cap(b.packets) < 1 {
+		b.packets = make([]domain.Packet, 0, b.pktSlabCap)
+	}
+	b.packets = append(b.packets, packet)
+}
+
+func (b *afpacketBatch) takePackets() []domain.Packet {
+	n := len(b.packets)
+	return b.packets[:n:n]
+}
+
+func (b *afpacketBatch) resetAfterFlush() {
+	b.packets = b.packets[len(b.packets):]
+	b.arena = b.arena[len(b.arena):]
+	b.bytes = 0
+	b.startedAt = time.Time{}
 }
