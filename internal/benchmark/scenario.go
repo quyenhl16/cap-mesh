@@ -9,22 +9,30 @@ import (
 )
 
 type Scenario struct {
-	Name            string    `yaml:"name"`
-	Receiver        string    `yaml:"receiver"`
-	TargetNamespace string    `yaml:"targetNamespace"`
-	TargetKind      string    `yaml:"targetKind"`
-	TargetName      string    `yaml:"targetName"`
-	PacketSize      *int      `yaml:"packetSize"`
-	PacketRate      *int      `yaml:"packetRate"`
-	Duration        *Duration `yaml:"duration"`
-	Warmup          *Duration `yaml:"warmup"`
-	Settle          *Duration `yaml:"settle"`
-	Drain           *Duration `yaml:"drain"`
-	Subscribers     *int      `yaml:"subscribers"`
-	Snaplen         *uint32   `yaml:"snaplen"`
-	ReorderWindow   *Duration `yaml:"reorderWindow"`
-	MaxLossPercent  *float64  `yaml:"maxLossPercent"`
-	MaxP99Latency   *Duration `yaml:"maxP99Latency"`
+	ReceiverControl        string    `yaml:"receiverControl"`
+	CaptureDisabled        *bool     `yaml:"captureDisabled"`
+	RPCTimeout             *Duration `yaml:"rpcTimeout"`
+	StreamWait             *Duration `yaml:"streamWait"`
+	Name                   string    `yaml:"name"`
+	Receiver               string    `yaml:"receiver"`
+	TargetNamespace        string    `yaml:"targetNamespace"`
+	TargetKind             string    `yaml:"targetKind"`
+	TargetName             string    `yaml:"targetName"`
+	PacketSize             *int      `yaml:"packetSize"`
+	PacketRate             *int      `yaml:"packetRate"`
+	Duration               *Duration `yaml:"duration"`
+	Warmup                 *Duration `yaml:"warmup"`
+	Settle                 *Duration `yaml:"settle"`
+	Drain                  *Duration `yaml:"drain"`
+	Subscribers            *int      `yaml:"subscribers"`
+	SlowSubscriber         *int      `yaml:"slowSubscriber"`
+	SubscriberReadDelay    *Duration `yaml:"subscriberReadDelay"`
+	IndependentSubscribers *bool     `yaml:"independentSubscribers"`
+	RequireIsolatedServer  *bool     `yaml:"requireIsolatedServer"`
+	Snaplen                *uint32   `yaml:"snaplen"`
+	ReorderWindow          *Duration `yaml:"reorderWindow"`
+	MaxLossPercent         *float64  `yaml:"maxLossPercent"`
+	MaxP99Latency          *Duration `yaml:"maxP99Latency"`
 }
 
 type Duration time.Duration

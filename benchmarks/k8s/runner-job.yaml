@@ -50,7 +50,10 @@ spec:
             - --tls-ca=/var/run/capmesh/tls/ca.crt
             - --tls-server-name=capmesh-server
             - --token-file=/var/run/capmesh/auth/token
-            - --output=/dev/termination-log
+            - --receiver-control=http://capmesh-benchmark-receiver:9001
+            - --output=/results/result.json
+            - --summary-output=/dev/termination-log
+            - --json-log
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -63,6 +66,8 @@ spec:
             limits:
               memory: 1Gi
           volumeMounts:
+            - name: results
+              mountPath: /results
             - name: runtime-bin
               mountPath: /run/capmesh
             - name: tls
@@ -72,6 +77,9 @@ spec:
               mountPath: /var/run/capmesh/auth
               readOnly: true
       volumes:
+        # Copy the full JSON from logs while the Job Pod is retained.
+        - name: results
+          emptyDir: {}
         - name: runtime-bin
           emptyDir: {}
         - name: tls

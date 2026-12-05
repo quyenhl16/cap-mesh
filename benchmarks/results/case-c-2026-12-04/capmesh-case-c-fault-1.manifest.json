@@ -1,0 +1,171 @@
+{
+  "apiVersion": "batch/v1",
+  "kind": "Job",
+  "metadata": {
+    "name": "capmesh-case-c-fault-1",
+    "namespace": "capmesh"
+  },
+  "spec": {
+    "backoffLimit": 0,
+    "ttlSecondsAfterFinished": 86400,
+    "activeDeadlineSeconds": 180,
+    "template": {
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/name": "capmesh-benchmark",
+          "app.kubernetes.io/component": "runner"
+        }
+      },
+      "spec": {
+        "restartPolicy": "Never",
+        "securityContext": {
+          "runAsNonRoot": true,
+          "fsGroup": 65532
+        },
+        "containers": [
+          {
+            "name": "runner",
+            "image": "harbor-registry:8018/mano/cap-mesh-bench:3.0.0",
+            "imagePullPolicy": "IfNotPresent",
+            "args": [
+              "run",
+              "--receiver=capmesh-benchmark-receiver:9000",
+              "--receiver-control=http://capmesh-benchmark-receiver:9001",
+              "--packet-size=512",
+              "--packet-rate=1000",
+              "--duration=10s",
+              "--warmup=0s",
+              "--settle=2s",
+              "--drain=2s",
+              "--max-loss-percent=0",
+              "--max-p99-latency=500ms",
+              "--version-label=case-c-validation",
+              "--git-commit=case-c-src-cdacc9ae5cd5",
+              "--output=/results/result.json",
+              "--summary-output=/dev/termination-log",
+              "--json-log",
+              "--server=capmesh-server:18443",
+              "--tls-ca=/var/run/capmesh/tls/ca.crt",
+              "--tls-server-name=capmesh-server",
+              "--token-file=/var/run/capmesh/auth/token",
+              "--target-namespace=capmesh",
+              "--target-kind=deployment",
+              "--target-name=capmesh-benchmark-receiver",
+              "--subscribers=1",
+              "--reorder-window=300ms"
+            ],
+            "env": [
+              {
+                "name": "CAPMESH_BINARY_URL",
+                "value": "http://192.168.5.90:20200/capmesh-benchmark"
+              },
+              {
+                "name": "CAPMESH_BENCHMARK_NODE_NAME",
+                "valueFrom": {
+                  "fieldRef": {
+                    "fieldPath": "spec.nodeName"
+                  }
+                }
+              }
+            ],
+            "securityContext": {
+              "runAsNonRoot": true,
+              "readOnlyRootFilesystem": true,
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              }
+            },
+            "resources": {
+              "requests": {
+                "cpu": "1",
+                "memory": "256Mi"
+              },
+              "limits": {
+                "memory": "1Gi"
+              }
+            },
+            "volumeMounts": [
+              {
+                "name": "runtime-bin",
+                "mountPath": "/run/capmesh"
+              },
+              {
+                "name": "results",
+                "mountPath": "/results"
+              },
+              {
+                "name": "tls",
+                "mountPath": "/var/run/capmesh/tls",
+                "readOnly": true
+              },
+              {
+                "name": "auth",
+                "mountPath": "/var/run/capmesh/auth",
+                "readOnly": true
+              }
+            ]
+          }
+        ],
+        "volumes": [
+          {
+            "name": "runtime-bin",
+            "emptyDir": {}
+          },
+          {
+            "name": "results",
+            "emptyDir": {}
+          },
+          {
+            "name": "tls",
+            "secret": {
+              "secretName": "capmesh-tls",
+              "items": [
+                {
+                  "key": "ca.crt",
+                  "path": "ca.crt"
+                }
+              ]
+            }
+          },
+          {
+            "name": "auth",
+            "secret": {
+              "secretName": "capmesh-auth",
+              "items": [
+                {
+                  "key": "token",
+                  "path": "token"
+                }
+              ]
+            }
+          }
+        ],
+        "affinity": {
+          "nodeAffinity": {
+            "requiredDuringSchedulingIgnoredDuringExecution": {
+              "nodeSelectorTerms": [
+                {
+                  "matchExpressions": [
+                    {
+                      "key": "kubernetes.io/hostname",
+                      "operator": "NotIn",
+                      "values": [
+                        "bchnicom04"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "nodeSelector": {
+          "kubernetes.io/hostname": "bchnicom03"
+        }
+      }
+    }
+  }
+}

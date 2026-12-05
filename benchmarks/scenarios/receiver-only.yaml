@@ -1,0 +1,11 @@
+name: receiver-only-512b-10kpps
+receiver: capmesh-benchmark-receiver:9000
+receiverControl: http://capmesh-benchmark-receiver:9001
+captureDisabled: true
+packetSize: 512
+packetRate: 10000
+duration: 1m
+warmup: 10s
+settle: 2s
+drain: 2s
+maxLossPercent: 0.1

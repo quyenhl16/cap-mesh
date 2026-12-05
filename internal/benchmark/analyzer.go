@@ -19,6 +19,10 @@ type Analyzer struct {
 	sampleEvery uint64
 	latencies   []int64
 	latency     bool
+	warmup      uint64
+	unknownRun  uint64
+	malformed   uint64
+	outOfRange  uint64
 }
 
 func NewAnalyzer(runID uint32, expected uint64) *Analyzer {
@@ -50,7 +54,18 @@ func newAnalyzer(runID uint32, expected uint64, latency bool) *Analyzer {
 
 func (a *Analyzer) Observe(packet []byte, receivedAt time.Time) bool {
 	sequence, sentAt, ok := decodeHeader(packet, a.runID)
-	if !ok || uint64(sequence) >= a.expected {
+	if !ok {
+		if _, _, warmup := decodeHeader(packet, a.runID^0xffffffff); warmup {
+			a.warmup++
+		} else if _, _, _, valid := decodeAnyHeader(packet); valid {
+			a.unknownRun++
+		} else {
+			a.malformed++
+		}
+		return false
+	}
+	if uint64(sequence) >= a.expected {
+		a.outOfRange++
 		return false
 	}
 	word := sequence / 64
@@ -86,6 +101,10 @@ type Analysis struct {
 	LatencyP95     time.Duration
 	LatencyP99     time.Duration
 	LatencyMax     time.Duration
+	Warmup         uint64
+	UnknownRun     uint64
+	Malformed      uint64
+	OutOfRange     uint64
 }
 
 func (a *Analyzer) Result() Analysis {
@@ -99,6 +118,7 @@ func (a *Analyzer) Result() Analysis {
 		LatencyP95:     percentile(a.latencies, 95),
 		LatencyP99:     percentile(a.latencies, 99),
 		LatencyMax:     percentile(a.latencies, 100),
+		Warmup:         a.warmup, UnknownRun: a.unknownRun, Malformed: a.malformed, OutOfRange: a.outOfRange,
 	}
 }
 

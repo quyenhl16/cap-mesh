@@ -26,15 +26,13 @@ func Generate(ctx context.Context, receiver string, runID uint32, packetSize, pa
 	if duration <= 0 {
 		return GenerateResult{}, fmt.Errorf("duration must be positive")
 	}
-	address, err := net.ResolveUDPAddr("udp4", receiver)
-	if err != nil {
-		return GenerateResult{}, fmt.Errorf("resolve receiver: %w", err)
-	}
-	connection, err := net.DialUDP("udp4", nil, address)
+	connection, err := (&net.Dialer{}).DialContext(ctx, "udp4", receiver)
 	if err != nil {
 		return GenerateResult{}, fmt.Errorf("connect receiver: %w", err)
 	}
 	defer connection.Close()
+	stopCancelClose := context.AfterFunc(ctx, func() { _ = connection.Close() })
+	defer stopCancelClose()
 
 	payload := make([]byte, packetSize-ethernetIPv4UDPOverhead)
 	for index := HeaderSize; index < len(payload); index++ {
@@ -59,6 +57,10 @@ func Generate(ctx context.Context, receiver string, runID uint32, packetSize, pa
 				target = total
 			}
 			for result.Packets < target {
+				if err := ctx.Err(); err != nil {
+					result.Finished = time.Now()
+					return result, err
+				}
 				encodeHeader(payload, runID, uint32(result.Packets), time.Now())
 				if _, err := connection.Write(payload); err != nil {
 					result.Finished = time.Now()

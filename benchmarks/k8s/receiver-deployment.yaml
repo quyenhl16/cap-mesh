@@ -32,9 +32,15 @@ spec:
             - name: CAPMESH_BINARY_URL
               value: ""
           ports:
+            - name: control
+              containerPort: 9001
             - name: traffic
               protocol: UDP
               containerPort: 9000
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: control
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

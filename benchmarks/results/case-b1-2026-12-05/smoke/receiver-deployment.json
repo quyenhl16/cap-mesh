@@ -1,0 +1,163 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "annotations": {
+      "deployment.kubernetes.io/revision": "13",
+      "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"apps/v1\",\"kind\":\"Deployment\",\"metadata\":{\"annotations\":{},\"labels\":{\"app.kubernetes.io/component\":\"receiver\",\"app.kubernetes.io/name\":\"capmesh-benchmark\"},\"name\":\"capmesh-benchmark-receiver\",\"namespace\":\"capmesh\"},\"spec\":{\"replicas\":1,\"selector\":{\"matchLabels\":{\"app.kubernetes.io/component\":\"receiver\",\"app.kubernetes.io/name\":\"capmesh-benchmark\"}},\"template\":{\"metadata\":{\"labels\":{\"app.kubernetes.io/component\":\"receiver\",\"app.kubernetes.io/name\":\"capmesh-benchmark\"}},\"spec\":{\"containers\":[{\"args\":[\"receiver\",\"--listen=:9000\"],\"env\":[{\"name\":\"CAPMESH_BINARY_URL\",\"value\":\"\"}],\"image\":\"harbor-registry:8018/mano/cap-mesh-bench:3.0.0\",\"imagePullPolicy\":\"IfNotPresent\",\"name\":\"receiver\",\"ports\":[{\"containerPort\":9000,\"name\":\"traffic\",\"protocol\":\"UDP\"}],\"resources\":{\"limits\":{\"memory\":\"128Mi\"},\"requests\":{\"cpu\":\"100m\",\"memory\":\"32Mi\"}},\"securityContext\":{\"allowPrivilegeEscalation\":false,\"capabilities\":{\"drop\":[\"ALL\"]},\"readOnlyRootFilesystem\":true},\"volumeMounts\":[{\"mountPath\":\"/run/capmesh\",\"name\":\"runtime-bin\"}]}],\"securityContext\":{\"fsGroup\":65532,\"runAsNonRoot\":true,\"seccompProfile\":{\"type\":\"RuntimeDefault\"}},\"volumes\":[{\"emptyDir\":{},\"name\":\"runtime-bin\"}]}}}}\n"
+    },
+    "creationTimestamp": "2026-12-04T10:24:43Z",
+    "generation": 13,
+    "labels": {
+      "app.kubernetes.io/component": "receiver",
+      "app.kubernetes.io/name": "capmesh-benchmark"
+    },
+    "name": "capmesh-benchmark-receiver",
+    "namespace": "capmesh",
+    "resourceVersion": "403233272",
+    "uid": "45e30cd8-9376-4011-b938-e359d03b9396"
+  },
+  "spec": {
+    "progressDeadlineSeconds": 600,
+    "replicas": 1,
+    "revisionHistoryLimit": 10,
+    "selector": {
+      "matchLabels": {
+        "app.kubernetes.io/component": "receiver",
+        "app.kubernetes.io/name": "capmesh-benchmark"
+      }
+    },
+    "strategy": {
+      "rollingUpdate": {
+        "maxSurge": "25%",
+        "maxUnavailable": "25%"
+      },
+      "type": "RollingUpdate"
+    },
+    "template": {
+      "metadata": {
+        "annotations": {
+          "kubectl.kubernetes.io/restartedAt": "2026-12-04T23:56:07+07:00"
+        },
+        "creationTimestamp": null,
+        "labels": {
+          "app.kubernetes.io/component": "receiver",
+          "app.kubernetes.io/name": "capmesh-benchmark"
+        }
+      },
+      "spec": {
+        "containers": [
+          {
+            "args": [
+              "receiver",
+              "--listen=:9000",
+              "--control-listen=:9001",
+              "--read-buffer=4194304",
+              "--read-delay=0s"
+            ],
+            "env": [
+              {
+                "name": "CAPMESH_BINARY_URL",
+                "value": "http://192.168.5.90:20200/capmesh-benchmark"
+              }
+            ],
+            "image": "harbor-registry:8018/mano/cap-mesh-bench:3.0.0",
+            "imagePullPolicy": "IfNotPresent",
+            "name": "receiver",
+            "ports": [
+              {
+                "containerPort": 9000,
+                "name": "traffic",
+                "protocol": "UDP"
+              },
+              {
+                "containerPort": 9001,
+                "name": "control",
+                "protocol": "TCP"
+              }
+            ],
+            "readinessProbe": {
+              "failureThreshold": 3,
+              "httpGet": {
+                "path": "/healthz",
+                "port": "control",
+                "scheme": "HTTP"
+              },
+              "periodSeconds": 10,
+              "successThreshold": 1,
+              "timeoutSeconds": 1
+            },
+            "resources": {
+              "limits": {
+                "memory": "128Mi"
+              },
+              "requests": {
+                "cpu": "100m",
+                "memory": "32Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              },
+              "readOnlyRootFilesystem": true
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File",
+            "volumeMounts": [
+              {
+                "mountPath": "/run/capmesh",
+                "name": "runtime-bin"
+              }
+            ]
+          }
+        ],
+        "dnsPolicy": "ClusterFirst",
+        "restartPolicy": "Always",
+        "schedulerName": "default-scheduler",
+        "securityContext": {
+          "fsGroup": 65532,
+          "runAsNonRoot": true,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "terminationGracePeriodSeconds": 30,
+        "volumes": [
+          {
+            "emptyDir": {},
+            "name": "runtime-bin"
+          }
+        ]
+      }
+    }
+  },
+  "status": {
+    "availableReplicas": 1,
+    "conditions": [
+      {
+        "lastTransitionTime": "2026-12-04T10:24:53Z",
+        "lastUpdateTime": "2026-12-04T10:24:53Z",
+        "message": "Deployment has minimum availability.",
+        "reason": "MinimumReplicasAvailable",
+        "status": "True",
+        "type": "Available"
+      },
+      {
+        "lastTransitionTime": "2026-12-04T10:24:43Z",
+        "lastUpdateTime": "2026-12-04T16:56:11Z",
+        "message": "ReplicaSet \"capmesh-benchmark-receiver-58fcff468\" has successfully progressed.",
+        "reason": "NewReplicaSetAvailable",
+        "status": "True",
+        "type": "Progressing"
+      }
+    ],
+    "observedGeneration": 13,
+    "readyReplicas": 1,
+    "replicas": 1,
+    "updatedReplicas": 1
+  }
+}

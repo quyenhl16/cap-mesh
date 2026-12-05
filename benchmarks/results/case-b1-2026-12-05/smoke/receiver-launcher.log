@@ -1,0 +1,2 @@
+launcher: source=downloaded path="/run/capmesh/bin/capmesh" sha256=20b9272d3216ea879f11a0e2e51572eea7d8a9fc9621f318bc26ae081f4780ce
+benchmark receiver listening on :9000

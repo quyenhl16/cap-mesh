@@ -1,0 +1,425 @@
+[
+  {
+    "startedAt": "2026-12-04T16:57:31.276040+00:00",
+    "finishedAt": "2026-12-04T16:57:31.334136+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 0.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:31.412829+00:00",
+    "finishedAt": "2026-12-04T16:57:31.476220+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 0.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:32.540393+00:00",
+    "finishedAt": "2026-12-04T16:57:32.600768+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 0.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:33.662732+00:00",
+    "finishedAt": "2026-12-04T16:57:33.724000+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 0.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:34.788110+00:00",
+    "finishedAt": "2026-12-04T16:57:34.847727+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 0.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:35.913314+00:00",
+    "finishedAt": "2026-12-04T16:57:35.973107+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:37.037486+00:00",
+    "finishedAt": "2026-12-04T16:57:37.098147+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:38.165736+00:00",
+    "finishedAt": "2026-12-04T16:57:38.226505+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:39.293733+00:00",
+    "finishedAt": "2026-12-04T16:57:39.353137+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:40.415736+00:00",
+    "finishedAt": "2026-12-04T16:57:40.484581+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:41.551823+00:00",
+    "finishedAt": "2026-12-04T16:57:41.621339+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:42.707737+00:00",
+    "finishedAt": "2026-12-04T16:57:42.766700+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:43.832755+00:00",
+    "finishedAt": "2026-12-04T16:57:43.901013+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:44.971736+00:00",
+    "finishedAt": "2026-12-04T16:57:45.033337+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:46.106734+00:00",
+    "finishedAt": "2026-12-04T16:57:46.166122+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:47.231870+00:00",
+    "finishedAt": "2026-12-04T16:57:47.292135+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:48.355731+00:00",
+    "finishedAt": "2026-12-04T16:57:48.416923+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:49.481736+00:00",
+    "finishedAt": "2026-12-04T16:57:49.539864+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:50.605735+00:00",
+    "finishedAt": "2026-12-04T16:57:50.666077+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:51.733731+00:00",
+    "finishedAt": "2026-12-04T16:57:51.793606+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:52.860732+00:00",
+    "finishedAt": "2026-12-04T16:57:52.929337+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:53.992920+00:00",
+    "finishedAt": "2026-12-04T16:57:54.055090+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:55.123748+00:00",
+    "finishedAt": "2026-12-04T16:57:55.185221+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:56.248739+00:00",
+    "finishedAt": "2026-12-04T16:57:56.308878+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:57.374740+00:00",
+    "finishedAt": "2026-12-04T16:57:57.435309+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:58.500732+00:00",
+    "finishedAt": "2026-12-04T16:57:58.561268+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:57:59.622733+00:00",
+    "finishedAt": "2026-12-04T16:57:59.683571+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:00.749508+00:00",
+    "finishedAt": "2026-12-04T16:58:00.809463+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:01.872776+00:00",
+    "finishedAt": "2026-12-04T16:58:01.933994+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:03.025738+00:00",
+    "finishedAt": "2026-12-04T16:58:03.086226+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:04.151739+00:00",
+    "finishedAt": "2026-12-04T16:58:04.215233+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:05.295745+00:00",
+    "finishedAt": "2026-12-04T16:58:05.360302+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:06.425740+00:00",
+    "finishedAt": "2026-12-04T16:58:06.484790+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:07.549737+00:00",
+    "finishedAt": "2026-12-04T16:58:07.610201+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:08.674733+00:00",
+    "finishedAt": "2026-12-04T16:58:08.742802+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:09.809733+00:00",
+    "finishedAt": "2026-12-04T16:58:09.869712+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:10.933736+00:00",
+    "finishedAt": "2026-12-04T16:58:11.006142+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:12.072731+00:00",
+    "finishedAt": "2026-12-04T16:58:12.133521+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:13.200747+00:00",
+    "finishedAt": "2026-12-04T16:58:13.262340+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:14.329733+00:00",
+    "finishedAt": "2026-12-04T16:58:14.389533+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:15.459735+00:00",
+    "finishedAt": "2026-12-04T16:58:15.523647+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:16.588732+00:00",
+    "finishedAt": "2026-12-04T16:58:16.648636+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 2.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:17.716793+00:00",
+    "finishedAt": "2026-12-04T16:58:17.776736+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 0.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:18.842732+00:00",
+    "finishedAt": "2026-12-04T16:58:18.902076+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 0.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:19.967704+00:00",
+    "finishedAt": "2026-12-04T16:58:20.028653+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 0.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:21.095746+00:00",
+    "finishedAt": "2026-12-04T16:58:21.155166+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 0.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  },
+  {
+    "startedAt": "2026-12-04T16:58:21.226427+00:00",
+    "finishedAt": "2026-12-04T16:58:21.285359+00:00",
+    "values": {
+      "capmesh_server_subscriber_drops_total": 0.0,
+      "capmesh_server_subscribers": 0.0,
+      "process_start_time_seconds": 1796403357.15
+    }
+  }
+]

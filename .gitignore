@@ -5,3 +5,5 @@
 *.pcap
 *.pcapng
 coverage.out
+/docs/server-access.local.md
+/benchmarks/scripts/__pycache__/

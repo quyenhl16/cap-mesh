@@ -10,6 +10,10 @@ spec:
     app.kubernetes.io/name: capmesh-benchmark
     app.kubernetes.io/component: receiver
   ports:
+    - name: control
+      protocol: TCP
+      port: 9001
+      targetPort: control
     - name: traffic
       protocol: UDP
       port: 9000

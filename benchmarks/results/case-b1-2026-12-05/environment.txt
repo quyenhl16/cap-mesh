@@ -1,0 +1,10 @@
+=== UNAME ===
+Linux BCHNICOM01 4.18.0-553.el8_10.x86_64 #1 SMP Fri May 10 15:19:13 EDT 2024 x86_64 x86_64 x86_64 GNU/Linux
+=== NODES ===
+NAME         STATUS   ROLES           AGE    VERSION    INTERNAL-IP    EXTERNAL-IP   OS-IMAGE                                KERNEL-VERSION             CONTAINER-RUNTIME
+bchnicom01   Ready    control-plane   269d   v1.31.14   192.168.5.87   <none>        Red Hat Enterprise Linux 8.10 (Ootpa)   4.18.0-553.el8_10.x86_64   containerd://1.7.24
+bchnicom02   Ready    control-plane   269d   v1.31.14   192.168.5.88   <none>        Red Hat Enterprise Linux 8.10 (Ootpa)   4.18.0-553.el8_10.x86_64   containerd://1.7.24
+bchnicom03   Ready    control-plane   269d   v1.31.14   192.168.5.5    <none>        Red Hat Enterprise Linux 8.10 (Ootpa)   4.18.0-553.el8_10.x86_64   containerd://1.7.24
+bchnicom04   Ready    <none>          269d   v1.31.14   192.168.5.6    <none>        Red Hat Enterprise Linux 8.10 (Ootpa)   4.18.0-553.el8_10.x86_64   containerd://1.7.24
+=== AGENT DAEMONSET ===
+{"env":[{"name":"CAPMESH_BINARY_URL","valueFrom":{"configMapKeyRef":{"key":"CAPMESH_AGENT_BINARY_URL","name":"capmesh-config","optional":true}}},{"name":"NODE_NAME","valueFrom":{"fieldRef":{"apiVersion":"v1","fieldPath":"spec.nodeName"}}},{"name":"CAPMESH_TOKEN","valueFrom":{"secretKeyRef":{"key":"token","name":"capmesh-auth"}}},{"name":"CAPMESH_CAPTURE_ENGINE","value":"dumpcap"}],"envFrom":[{"configMapRef":{"name":"capmesh-config"}}],"image":"harbor-registry:8018/mano/cap-mesh-agent:3.0.0","imagePullPolicy":"IfNotPresent","name":"agent","ports":[{"containerPort":19091,"name":"metrics","protocol":"TCP"},{"containerPort":16061,"name":"pprof","protocol":"TCP"}],"resources":{"limits":{"memory":"1Gi"},"requests":{"cpu":"100m","memory":"128Mi"}},"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"add":["NET_RAW","NET_ADMIN"],"drop":["ALL"]}},"terminationMessagePath":"/dev/termination-log","terminationMessagePolicy":"File","volumeMounts":[{"mountPath":"/run/capmesh","name":"runtime-bin"},{"mountPath":"/var/run/capmesh/tls","name":"tls","readOnly":true}]}

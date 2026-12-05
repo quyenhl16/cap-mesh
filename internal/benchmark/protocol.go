@@ -10,6 +10,16 @@ const HeaderSize = 20
 
 var packetMagic = []byte{'C', 'M', 'B', '1'}
 
+func decodeAnyHeader(packet []byte) (uint32, uint32, time.Time, bool) {
+	index := bytes.Index(packet, packetMagic)
+	if index < 0 || index+HeaderSize > len(packet) {
+		return 0, 0, time.Time{}, false
+	}
+	header := packet[index:]
+	return binary.BigEndian.Uint32(header[4:8]), binary.BigEndian.Uint32(header[8:12]),
+		time.Unix(0, int64(binary.BigEndian.Uint64(header[12:20]))), true
+}
+
 func encodeHeader(packet []byte, runID, sequence uint32, sentAt time.Time) {
 	copy(packet[:4], packetMagic)
 	binary.BigEndian.PutUint32(packet[4:8], runID)

@@ -1,0 +1,84 @@
+{
+  "binarySha256": "20b9272d3216ea879f11a0e2e51572eea7d8a9fc9621f318bc26ae081f4780ce",
+  "source": "b1-src-8ba2b568f970",
+  "serverPodUID": "fa09b104-a2b5-49e1-826f-6c0e5c7868f6",
+  "metricsScope": "server-process",
+  "metricWindow": "before Job creation through after subscriber EOF; includes settle/drain",
+  "startedAt": "2026-12-04T16:59:59.995608+00:00",
+  "trials": [
+    {
+      "job": "capmesh-b1-paired-control-1",
+      "caseStatus": "CONTROL_PASS",
+      "runId": "5334439a",
+      "verdict": "PASS",
+      "validity": "complete",
+      "serverDropDelta": 0.0,
+      "receiverReceived": 30000,
+      "fastReceived": 30000,
+      "slowReceived": 30000,
+      "slowReceiverOnly": 0
+    },
+    {
+      "job": "capmesh-b1-paired-fault-1",
+      "caseStatus": "REPRODUCED",
+      "runId": "87257dd9",
+      "verdict": "FAIL",
+      "validity": "complete",
+      "serverDropDelta": 18189.0,
+      "receiverReceived": 30000,
+      "fastReceived": 30000,
+      "slowReceived": 11811,
+      "slowReceiverOnly": 18189
+    },
+    {
+      "job": "capmesh-b1-paired-control-2",
+      "caseStatus": "CONTROL_PASS",
+      "runId": "195f8ba5",
+      "verdict": "PASS",
+      "validity": "complete",
+      "serverDropDelta": 0.0,
+      "receiverReceived": 30000,
+      "fastReceived": 30000,
+      "slowReceived": 30000,
+      "slowReceiverOnly": 0
+    },
+    {
+      "job": "capmesh-b1-paired-fault-2",
+      "caseStatus": "REPRODUCED",
+      "runId": "c3e98a90",
+      "verdict": "FAIL",
+      "validity": "complete",
+      "serverDropDelta": 17701.0,
+      "receiverReceived": 30000,
+      "fastReceived": 30000,
+      "slowReceived": 12299,
+      "slowReceiverOnly": 17701
+    },
+    {
+      "job": "capmesh-b1-paired-control-3",
+      "caseStatus": "CONTROL_PASS",
+      "runId": "b0a8c569",
+      "verdict": "PASS",
+      "validity": "complete",
+      "serverDropDelta": 0.0,
+      "receiverReceived": 30000,
+      "fastReceived": 30000,
+      "slowReceived": 30000,
+      "slowReceiverOnly": 0
+    },
+    {
+      "job": "capmesh-b1-paired-fault-3",
+      "caseStatus": "REPRODUCED",
+      "runId": "a28cf7a1",
+      "verdict": "FAIL",
+      "validity": "complete",
+      "serverDropDelta": 17635.0,
+      "receiverReceived": 30000,
+      "fastReceived": 30000,
+      "slowReceived": 12365,
+      "slowReceiverOnly": 17635
+    }
+  ],
+  "status": "B1_REPRODUCED",
+  "finishedAt": "2026-12-04T17:04:57.965695+00:00"
+}

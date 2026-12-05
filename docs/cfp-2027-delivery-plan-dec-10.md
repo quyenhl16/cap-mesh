@@ -31,6 +31,12 @@ Kế hoạch giả định một maintainer làm việc cả 05–06/12 (cuối 
 
 ## 3. Giai đoạn 2 · 05–06/12 · Hoàn thiện đường đo đầu cuối
 
+Code receiver, bảng 2×2, chế độ capture tắt, trạng thái từng subscriber và summary
+v2 đã được triển khai. Kiểm chứng local có UDP và gRPC giả lập, gồm các ca lỗi.
+Nghiệm thu Kubernetes ngày 04/12 đạt 6/6 lượt PASS, với ba lượt capture tắt và ba
+lượt capture bật có hai subscriber. [Báo cáo và định danh bằng chứng](cfp-2027-stage-2-validation.md).
+[Cách chạy và lấy full result](../benchmarks/README.md).
+
 | Ngày | Code cần sửa | Kiểm thử và điều kiện qua |
 | --- | --- | --- |
 | 05/12 sáng | Trong [receiver](../internal/benchmark/receiver.go) thêm đăng ký run và lấy snapshot qua cổng điều khiển TCP nội bộ. Runner gửi run ID, số sequence dự kiến, chờ xác nhận và ghi instance ID. Giữ UDP port cho traffic. Khai báo cổng trên receiver Deployment và Service. | Đăng ký lặp cùng tham số trả cùng run. Khác tham số, quá số packet cho phép hoặc vượt budget thì từ chối trước khi cấp phát. Restart giữa run làm snapshot mất hiệu lực. |
@@ -49,6 +55,21 @@ Kế hoạch giả định một maintainer làm việc cả 05–06/12 (cuối 
 
 ## 4. Giai đoạn 3 · 07/12 · Chuẩn bị C/B1 và bàn giao artifact
 
+**Cập nhật 04/12:** Ca C đã triển khai và kiểm chứng trên Kubernetes qua ba cặp
+đối chứng/receiver đọc chậm. Cả sáu phép đo complete; ca C thiếu 4.973–4.978/10.000
+packet ở receiver, subscriber nhận đủ, delta drop đúng socket khớp số thiếu.
+Đã lưu raw result/manifest và replay khớp cả bốn ô cùng ID ví dụ.
+[Báo cáo ca C](cfp-2027-case-c-validation.md). Trạng thái B1 cập nhật bên dưới;
+chưa đánh dấu hoàn thành toàn bộ giai đoạn 3 hoặc nghiệm thu CFP chính thức.
+
+**Cập nhật B1, 05/12:** Đã kiểm tra artifact K8s do người chạy bàn giao: một cặp
+smoke và ba cặp paired đều complete, replay đúng cả 16 bảng và ID ví dụ. Trong
+ba lượt fault chính, receiver/fast nhận đủ 30.000, slow thiếu 17.635–18.189;
+delta drop server khớp số thiếu, control sạch. [Báo cáo B1](cfp-2027-case-b1-validation.md),
+[runbook](cfp-2027-case-b1-runbook.md). Bộ này cấu hình dumpcap; còn gom metrics
+agent, hoàn thiện provenance/gói reviewer và bộ đo AF_PACKET strict giai đoạn 4.
+Chưa coi việc B1 đạt triển khai là hoàn thành nghiệm thu CFP chính thức.
+
 1. **Ca C trước.** Dùng `readBuffer` của receiver, đọc lại `SO_RCVBUF` thực tế sau khi set (giá trị yêu cầu mặc định 4 MiB). Lưu giá trị yêu cầu/thực tế, inode và delta drop đúng socket cùng instance, thêm `Udp:RcvbufErrors` theo network namespace. Thiếu quyền, counter reset hay thay socket ghi `unknown`. Chỉ thêm read delay nếu buffer nhỏ ở tải smoke vẫn chưa gây ra dấu hiệu C.
 2. **Ca B1.** Cho một subscriber đọc chậm và giữ một bên nhanh. Bỏ delay trước pha drain, ghi trạng thái stop và kết thúc của từng stream. Preflight xác nhận session, subscriber và consumer khác dùng chung server trong cả cửa sổ đo (kể cả recording). Ưu tiên server lab cô lập; lưu điều kiện này vào report. Counter `capmesh_server_subscriber_drops_total` cộng toàn process. Ngay cả trong run cô lập, dùng tập sequence từng bên để xác định bên nào thiếu.
 3. **Artifact và metrics.** Lưu tập sequence đã gửi/nhận, bitset từng subscriber, snapshot receiver, cấu hình, session ID và full report theo run ID. Runner Job có root filesystem read-only, nên mount volume lab ghi được và kiểm cách lấy file sau khi Job kết thúc. Nếu volume chưa sẵn sàng, dùng binary ở máy có đường mạng tới cluster và thư mục local, ghi placement đó vào metadata. Dùng lại hàm so tập ở mục 3 cho chế độ replay từ bitset, số gửi và snapshot đã lưu. Cho reviewer chạy offline để tái tạo bốn ô và ID ví dụ của từng subscriber. Dùng script nhỏ bọc cách lấy metrics trong [runbook](observability.md), ghi run ID, endpoint và timestamp từng lần lấy trước khoảng đo/sau drain. Đánh dấu cửa sổ gồm warm-up hoặc traffic khác nếu có. Chạy thử một lượt capture tắt và một lượt bật, kiểm reviewer lấy được artifact.
@@ -66,6 +87,13 @@ kubectl apply --dry-run=server -f benchmarks/k8s/runner-job.yaml
 **Mốc chặn cuối 07/12.** Reviewer có thể lấy full result, snapshot và bitset từ một run tải thấp để dựng lại bốn ô. Khi còn thiếu thời gian, dành buổi lab cho C và chọn một case chắc chắn; hoãn cả reader và ghi PCAPNG. Minh chứng qua stream đủ cho bài có endpoint là subscriber. Nếu receiver hoặc fixture chưa đạt, sửa phép đối chứng trước khi thu dữ liệu paper.
 
 ## 5. Giai đoạn 4 · 08/12 · Chạy lab chính thức
+
+**Chuẩn bị công cụ 05/12:** Có collector provenance/metadata/metrics per-Job,
+driver baseline capture tắt/bật và hooks vào C/B1. Collector kiểm hash binary
+thật, identity và delta engine strict; dữ liệu thiếu/reset ghi unknown.
+[Runbook giai đoạn 4](cfp-2027-stage-4-runbook.md) có lệnh đóng băng/build/hot reload,
+smoke, baseline/C/B1, so sánh xen kẽ và checklist bàn giao. Đã kiểm thử local;
+chưa chạy bộ mới trên K8s hoặc đánh dấu hoàn thành giai đoạn 4.
 
 Cố định commit/image digest, CNI/kernel, MTU/offload, placement, CPU/memory limit, filter, snaplen, thời gian đo, warm-up, reorder và drain. Lưu backend strict mà agent thực sự chọn. Dùng snapshot metrics sẵn có theo [hướng dẫn observability](observability.md). Mỗi cấu hình dùng làm bằng chứng cần ít nhất ba lần chạy hợp lệ. Giữ cả lượt lỗi, lý do loại và số run hợp lệ trên tổng. Chạy smoke/pilot để chọn tải rồi khóa cấu hình trước các lượt chính thức.
 

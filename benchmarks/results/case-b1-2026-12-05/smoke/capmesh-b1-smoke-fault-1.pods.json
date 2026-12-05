@@ -1,0 +1,353 @@
+{
+  "apiVersion": "v1",
+  "items": [
+    {
+      "apiVersion": "v1",
+      "kind": "Pod",
+      "metadata": {
+        "annotations": {
+          "cni.projectcalico.org/containerID": "7602f24c5cab922750639fd88dc2317b53c24519464a783b9a8cbb9ddd93300e",
+          "cni.projectcalico.org/podIP": "",
+          "cni.projectcalico.org/podIPs": "",
+          "k8s.v1.cni.cncf.io/network-status": "[{\n    \"name\": \"k8s-pod-network\",\n    \"ips\": [\n        \"172.16.58.195\"\n    ],\n    \"default\": true,\n    \"dns\": {}\n}]"
+        },
+        "creationTimestamp": "2026-12-04T16:58:21Z",
+        "generateName": "capmesh-b1-smoke-fault-1-",
+        "labels": {
+          "app.kubernetes.io/component": "runner",
+          "app.kubernetes.io/name": "capmesh-benchmark",
+          "batch.kubernetes.io/controller-uid": "78764256-64f3-424b-b5e7-1b1e71f9172b",
+          "batch.kubernetes.io/job-name": "capmesh-b1-smoke-fault-1",
+          "controller-uid": "78764256-64f3-424b-b5e7-1b1e71f9172b",
+          "job-name": "capmesh-b1-smoke-fault-1"
+        },
+        "name": "capmesh-b1-smoke-fault-1-dc4xf",
+        "namespace": "capmesh",
+        "ownerReferences": [
+          {
+            "apiVersion": "batch/v1",
+            "blockOwnerDeletion": true,
+            "controller": true,
+            "kind": "Job",
+            "name": "capmesh-b1-smoke-fault-1",
+            "uid": "78764256-64f3-424b-b5e7-1b1e71f9172b"
+          }
+        ],
+        "resourceVersion": "403236657",
+        "uid": "a5ce9db3-4f12-45ca-a5c3-dd5a7a299733"
+      },
+      "spec": {
+        "containers": [
+          {
+            "args": [
+              "run",
+              "--receiver=capmesh-benchmark-receiver:9000",
+              "--receiver-control=http://capmesh-benchmark-receiver:9001",
+              "--server=172.16.146.183:18443",
+              "--tls-ca=/var/run/capmesh/tls/ca.crt",
+              "--tls-server-name=capmesh-server",
+              "--token-file=/var/run/capmesh/auth/token",
+              "--target-namespace=capmesh",
+              "--target-kind=deployment",
+              "--target-name=capmesh-benchmark-receiver",
+              "--packet-size=512",
+              "--packet-rate=1000",
+              "--duration=30s",
+              "--warmup=0s",
+              "--settle=2s",
+              "--drain=10s",
+              "--stream-wait=30s",
+              "--subscribers=2",
+              "--slow-subscriber=1",
+              "--subscriber-read-delay=1000ms",
+              "--independent-subscribers",
+              "--require-isolated-server",
+              "--reorder-window=300ms",
+              "--max-loss-percent=0",
+              "--max-p99-latency=500ms",
+              "--version-label=b1-validation",
+              "--git-commit=b1-src-8ba2b568f970",
+              "--output=/results/result.json",
+              "--summary-output=/dev/termination-log",
+              "--json-log"
+            ],
+            "env": [
+              {
+                "name": "CAPMESH_BINARY_URL",
+                "value": "http://192.168.5.90:20200/capmesh-benchmark"
+              },
+              {
+                "name": "CAPMESH_BENCHMARK_NODE_NAME",
+                "valueFrom": {
+                  "fieldRef": {
+                    "apiVersion": "v1",
+                    "fieldPath": "spec.nodeName"
+                  }
+                }
+              }
+            ],
+            "image": "harbor-registry:8018/mano/cap-mesh-bench:3.0.0",
+            "imagePullPolicy": "IfNotPresent",
+            "name": "runner",
+            "resources": {
+              "limits": {
+                "memory": "1Gi"
+              },
+              "requests": {
+                "cpu": "1",
+                "memory": "256Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              },
+              "readOnlyRootFilesystem": true,
+              "runAsNonRoot": true
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File",
+            "volumeMounts": [
+              {
+                "mountPath": "/run/capmesh",
+                "name": "runtime-bin"
+              },
+              {
+                "mountPath": "/results",
+                "name": "results"
+              },
+              {
+                "mountPath": "/var/run/capmesh/tls",
+                "name": "tls",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/var/run/capmesh/auth",
+                "name": "auth",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+                "name": "kube-api-access-2zmwf",
+                "readOnly": true
+              }
+            ]
+          }
+        ],
+        "dnsPolicy": "ClusterFirst",
+        "enableServiceLinks": true,
+        "nodeName": "bchnicom03",
+        "nodeSelector": {
+          "kubernetes.io/hostname": "bchnicom03"
+        },
+        "preemptionPolicy": "PreemptLowerPriority",
+        "priority": 0,
+        "restartPolicy": "Never",
+        "schedulerName": "default-scheduler",
+        "securityContext": {
+          "fsGroup": 65532,
+          "runAsNonRoot": true
+        },
+        "serviceAccount": "default",
+        "serviceAccountName": "default",
+        "terminationGracePeriodSeconds": 30,
+        "tolerations": [
+          {
+            "effect": "NoExecute",
+            "key": "node.kubernetes.io/not-ready",
+            "operator": "Exists",
+            "tolerationSeconds": 300
+          },
+          {
+            "effect": "NoExecute",
+            "key": "node.kubernetes.io/unreachable",
+            "operator": "Exists",
+            "tolerationSeconds": 300
+          }
+        ],
+        "volumes": [
+          {
+            "emptyDir": {},
+            "name": "runtime-bin"
+          },
+          {
+            "emptyDir": {},
+            "name": "results"
+          },
+          {
+            "name": "tls",
+            "secret": {
+              "defaultMode": 420,
+              "items": [
+                {
+                  "key": "ca.crt",
+                  "path": "ca.crt"
+                }
+              ],
+              "secretName": "capmesh-tls"
+            }
+          },
+          {
+            "name": "auth",
+            "secret": {
+              "defaultMode": 420,
+              "items": [
+                {
+                  "key": "token",
+                  "path": "token"
+                }
+              ],
+              "secretName": "capmesh-auth"
+            }
+          },
+          {
+            "name": "kube-api-access-2zmwf",
+            "projected": {
+              "defaultMode": 420,
+              "sources": [
+                {
+                  "serviceAccountToken": {
+                    "expirationSeconds": 3607,
+                    "path": "token"
+                  }
+                },
+                {
+                  "configMap": {
+                    "items": [
+                      {
+                        "key": "ca.crt",
+                        "path": "ca.crt"
+                      }
+                    ],
+                    "name": "kube-root-ca.crt"
+                  }
+                },
+                {
+                  "downwardAPI": {
+                    "items": [
+                      {
+                        "fieldRef": {
+                          "apiVersion": "v1",
+                          "fieldPath": "metadata.namespace"
+                        },
+                        "path": "namespace"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "status": {
+        "conditions": [
+          {
+            "lastProbeTime": null,
+            "lastTransitionTime": "2026-12-04T16:59:10Z",
+            "status": "False",
+            "type": "PodReadyToStartContainers"
+          },
+          {
+            "lastProbeTime": null,
+            "lastTransitionTime": "2026-12-04T16:58:21Z",
+            "status": "True",
+            "type": "Initialized"
+          },
+          {
+            "lastProbeTime": null,
+            "lastTransitionTime": "2026-12-04T16:59:08Z",
+            "reason": "PodFailed",
+            "status": "False",
+            "type": "Ready"
+          },
+          {
+            "lastProbeTime": null,
+            "lastTransitionTime": "2026-12-04T16:59:08Z",
+            "reason": "PodFailed",
+            "status": "False",
+            "type": "ContainersReady"
+          },
+          {
+            "lastProbeTime": null,
+            "lastTransitionTime": "2026-12-04T16:58:21Z",
+            "status": "True",
+            "type": "PodScheduled"
+          }
+        ],
+        "containerStatuses": [
+          {
+            "containerID": "containerd://97c0634868f83a3e93eacca3c876bec5e89734e55d650b2dfc660a17ffa7b44b",
+            "image": "harbor-registry:8018/mano/cap-mesh-bench:3.0.0",
+            "imageID": "harbor-registry:8018/mano/cap-mesh-bench@sha256:a8b633cc42d21b1e31aa1c1e9f287b2fd2380eb7f569bfd72820c272970e1fd2",
+            "lastState": {},
+            "name": "runner",
+            "ready": false,
+            "restartCount": 0,
+            "started": false,
+            "state": {
+              "terminated": {
+                "containerID": "containerd://97c0634868f83a3e93eacca3c876bec5e89734e55d650b2dfc660a17ffa7b44b",
+                "exitCode": 1,
+                "finishedAt": "2026-12-04T16:59:07Z",
+                "message": "{\"summaryVersion\":1,\"runId\":\"d176a0f0\",\"validity\":\"complete\",\"verdict\":\"FAIL\",\"incompleteSubscribers\":0,\"artifact\":\"stdout:CAPMESH_RESULT_JSON\",\"reason\":\" worst subscriber missing 58.9200% exceeds 0.0000%\"}\n",
+                "reason": "Error",
+                "startedAt": "2026-12-04T16:58:25Z"
+              }
+            },
+            "volumeMounts": [
+              {
+                "mountPath": "/run/capmesh",
+                "name": "runtime-bin"
+              },
+              {
+                "mountPath": "/results",
+                "name": "results"
+              },
+              {
+                "mountPath": "/var/run/capmesh/tls",
+                "name": "tls",
+                "readOnly": true,
+                "recursiveReadOnly": "Disabled"
+              },
+              {
+                "mountPath": "/var/run/capmesh/auth",
+                "name": "auth",
+                "readOnly": true,
+                "recursiveReadOnly": "Disabled"
+              },
+              {
+                "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+                "name": "kube-api-access-2zmwf",
+                "readOnly": true,
+                "recursiveReadOnly": "Disabled"
+              }
+            ]
+          }
+        ],
+        "hostIP": "192.168.5.5",
+        "hostIPs": [
+          {
+            "ip": "192.168.5.5"
+          }
+        ],
+        "phase": "Failed",
+        "podIP": "172.16.58.195",
+        "podIPs": [
+          {
+            "ip": "172.16.58.195"
+          }
+        ],
+        "qosClass": "Burstable",
+        "startTime": "2026-12-04T16:58:21Z"
+      }
+    }
+  ],
+  "kind": "List",
+  "metadata": {
+    "resourceVersion": ""
+  }
+}

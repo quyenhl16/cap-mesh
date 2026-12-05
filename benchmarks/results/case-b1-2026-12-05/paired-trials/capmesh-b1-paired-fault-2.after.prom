@@ -1,0 +1,306 @@
+# HELP capmesh_server_batch_bytes Captured bytes per batch received from agents.
+# TYPE capmesh_server_batch_bytes histogram
+capmesh_server_batch_bytes_bucket{le="1024"} 144
+capmesh_server_batch_bytes_bucket{le="2048"} 144
+capmesh_server_batch_bytes_bucket{le="4096"} 146
+capmesh_server_batch_bytes_bucket{le="8192"} 150
+capmesh_server_batch_bytes_bucket{le="16384"} 180
+capmesh_server_batch_bytes_bucket{le="32768"} 245
+capmesh_server_batch_bytes_bucket{le="65536"} 333
+capmesh_server_batch_bytes_bucket{le="131072"} 1024
+capmesh_server_batch_bytes_bucket{le="262144"} 1024
+capmesh_server_batch_bytes_bucket{le="524288"} 1024
+capmesh_server_batch_bytes_bucket{le="1.048576e+06"} 1024
+capmesh_server_batch_bytes_bucket{le="2.097152e+06"} 1024
+capmesh_server_batch_bytes_bucket{le="4.194304e+06"} 1024
+capmesh_server_batch_bytes_bucket{le="+Inf"} 1024
+capmesh_server_batch_bytes_sum 9.216e+07
+capmesh_server_batch_bytes_count 1024
+# HELP capmesh_server_batch_packets Packets per batch received from agents.
+# TYPE capmesh_server_batch_packets histogram
+capmesh_server_batch_packets_bucket{le="1"} 129
+capmesh_server_batch_packets_bucket{le="2"} 144
+capmesh_server_batch_packets_bucket{le="4"} 144
+capmesh_server_batch_packets_bucket{le="8"} 146
+capmesh_server_batch_packets_bucket{le="16"} 150
+capmesh_server_batch_packets_bucket{le="32"} 180
+capmesh_server_batch_packets_bucket{le="64"} 245
+capmesh_server_batch_packets_bucket{le="128"} 333
+capmesh_server_batch_packets_bucket{le="256"} 1024
+capmesh_server_batch_packets_bucket{le="512"} 1024
+capmesh_server_batch_packets_bucket{le="1024"} 1024
+capmesh_server_batch_packets_bucket{le="+Inf"} 1024
+capmesh_server_batch_packets_sum 180000
+capmesh_server_batch_packets_count 1024
+# HELP capmesh_server_batches_received_total Packet batches received from agents.
+# TYPE capmesh_server_batches_received_total counter
+capmesh_server_batches_received_total 1024
+# HELP capmesh_server_fanout_deliveries_total Successful batch deliveries to subscriber queues.
+# TYPE capmesh_server_fanout_deliveries_total counter
+capmesh_server_fanout_deliveries_total 7568
+# HELP capmesh_server_fanout_duration_seconds Time to enqueue an immutable batch for every subscriber.
+# TYPE capmesh_server_fanout_duration_seconds histogram
+capmesh_server_fanout_duration_seconds_bucket{le="1e-05"} 4079
+capmesh_server_fanout_duration_seconds_bucket{le="2e-05"} 4260
+capmesh_server_fanout_duration_seconds_bucket{le="4e-05"} 4432
+capmesh_server_fanout_duration_seconds_bucket{le="8e-05"} 4441
+capmesh_server_fanout_duration_seconds_bucket{le="0.00016"} 4442
+capmesh_server_fanout_duration_seconds_bucket{le="0.00032"} 4442
+capmesh_server_fanout_duration_seconds_bucket{le="0.00064"} 4442
+capmesh_server_fanout_duration_seconds_bucket{le="0.00128"} 4442
+capmesh_server_fanout_duration_seconds_bucket{le="0.00256"} 4442
+capmesh_server_fanout_duration_seconds_bucket{le="0.00512"} 4442
+capmesh_server_fanout_duration_seconds_bucket{le="0.01024"} 4442
+capmesh_server_fanout_duration_seconds_bucket{le="0.02048"} 4442
+capmesh_server_fanout_duration_seconds_bucket{le="0.04096"} 4442
+capmesh_server_fanout_duration_seconds_bucket{le="0.08192"} 4442
+capmesh_server_fanout_duration_seconds_bucket{le="0.16384"} 4442
+capmesh_server_fanout_duration_seconds_bucket{le="0.32768"} 4442
+capmesh_server_fanout_duration_seconds_bucket{le="0.65536"} 4442
+capmesh_server_fanout_duration_seconds_bucket{le="1.31072"} 4442
+capmesh_server_fanout_duration_seconds_bucket{le="+Inf"} 4442
+capmesh_server_fanout_duration_seconds_sum 0.03499267600000008
+capmesh_server_fanout_duration_seconds_count 4442
+# HELP capmesh_server_late_packets_total Packets received after the emission watermark.
+# TYPE capmesh_server_late_packets_total counter
+capmesh_server_late_packets_total 0
+# HELP capmesh_server_packets_emitted_total Packets emitted to live subscribers.
+# TYPE capmesh_server_packets_emitted_total counter
+capmesh_server_packets_emitted_total 180000
+# HELP capmesh_server_packets_received_total Packets received from agents.
+# TYPE capmesh_server_packets_received_total counter
+capmesh_server_packets_received_total 180000
+# HELP capmesh_server_rebatch_age_seconds Time from receiving the oldest packet until its immutable batch is emitted.
+# TYPE capmesh_server_rebatch_age_seconds histogram
+capmesh_server_rebatch_age_seconds_bucket{le="1e-05"} 0
+capmesh_server_rebatch_age_seconds_bucket{le="2e-05"} 0
+capmesh_server_rebatch_age_seconds_bucket{le="4e-05"} 0
+capmesh_server_rebatch_age_seconds_bucket{le="8e-05"} 0
+capmesh_server_rebatch_age_seconds_bucket{le="0.00016"} 0
+capmesh_server_rebatch_age_seconds_bucket{le="0.00032"} 0
+capmesh_server_rebatch_age_seconds_bucket{le="0.00064"} 0
+capmesh_server_rebatch_age_seconds_bucket{le="0.00128"} 0
+capmesh_server_rebatch_age_seconds_bucket{le="0.00256"} 0
+capmesh_server_rebatch_age_seconds_bucket{le="0.00512"} 0
+capmesh_server_rebatch_age_seconds_bucket{le="0.01024"} 0
+capmesh_server_rebatch_age_seconds_bucket{le="0.02048"} 0
+capmesh_server_rebatch_age_seconds_bucket{le="0.04096"} 0
+capmesh_server_rebatch_age_seconds_bucket{le="0.08192"} 0
+capmesh_server_rebatch_age_seconds_bucket{le="0.16384"} 1024
+capmesh_server_rebatch_age_seconds_bucket{le="0.32768"} 4179
+capmesh_server_rebatch_age_seconds_bucket{le="0.65536"} 4442
+capmesh_server_rebatch_age_seconds_bucket{le="1.31072"} 4442
+capmesh_server_rebatch_age_seconds_bucket{le="+Inf"} 4442
+capmesh_server_rebatch_age_seconds_sum 1003.4973225170011
+capmesh_server_rebatch_age_seconds_count 4442
+# HELP capmesh_server_rebatch_bytes Captured bytes per immutable batch emitted after reorder.
+# TYPE capmesh_server_rebatch_bytes histogram
+capmesh_server_rebatch_bytes_bucket{le="1024"} 187
+capmesh_server_rebatch_bytes_bucket{le="2048"} 262
+capmesh_server_rebatch_bytes_bucket{le="4096"} 375
+capmesh_server_rebatch_bytes_bucket{le="8192"} 602
+capmesh_server_rebatch_bytes_bucket{le="16384"} 1062
+capmesh_server_rebatch_bytes_bucket{le="32768"} 4442
+capmesh_server_rebatch_bytes_bucket{le="65536"} 4442
+capmesh_server_rebatch_bytes_bucket{le="131072"} 4442
+capmesh_server_rebatch_bytes_bucket{le="262144"} 4442
+capmesh_server_rebatch_bytes_bucket{le="524288"} 4442
+capmesh_server_rebatch_bytes_bucket{le="1.048576e+06"} 4442
+capmesh_server_rebatch_bytes_bucket{le="2.097152e+06"} 4442
+capmesh_server_rebatch_bytes_bucket{le="4.194304e+06"} 4442
+capmesh_server_rebatch_bytes_bucket{le="+Inf"} 4442
+capmesh_server_rebatch_bytes_sum 9.216e+07
+capmesh_server_rebatch_bytes_count 4442
+# HELP capmesh_server_rebatch_flush_total Immutable reorder batches emitted by flush reason.
+# TYPE capmesh_server_rebatch_flush_total counter
+capmesh_server_rebatch_flush_total{reason="watermark"} 4442
+# HELP capmesh_server_rebatch_packets Packets per immutable batch emitted after reorder.
+# TYPE capmesh_server_rebatch_packets histogram
+capmesh_server_rebatch_packets_bucket{le="1"} 117
+capmesh_server_rebatch_packets_bucket{le="2"} 187
+capmesh_server_rebatch_packets_bucket{le="4"} 262
+capmesh_server_rebatch_packets_bucket{le="8"} 375
+capmesh_server_rebatch_packets_bucket{le="16"} 602
+capmesh_server_rebatch_packets_bucket{le="32"} 1062
+capmesh_server_rebatch_packets_bucket{le="64"} 4442
+capmesh_server_rebatch_packets_bucket{le="128"} 4442
+capmesh_server_rebatch_packets_bucket{le="256"} 4442
+capmesh_server_rebatch_packets_bucket{le="512"} 4442
+capmesh_server_rebatch_packets_bucket{le="1024"} 4442
+capmesh_server_rebatch_packets_bucket{le="+Inf"} 4442
+capmesh_server_rebatch_packets_sum 180000
+capmesh_server_rebatch_packets_count 4442
+# HELP capmesh_server_reorder_buffer_packets Packets currently buffered for reordering across all sessions.
+# TYPE capmesh_server_reorder_buffer_packets gauge
+capmesh_server_reorder_buffer_packets 0
+# HELP capmesh_server_reorder_wait_seconds Sampled time packets spend in the reorder buffer.
+# TYPE capmesh_server_reorder_wait_seconds histogram
+capmesh_server_reorder_wait_seconds_bucket{le="1e-05"} 0
+capmesh_server_reorder_wait_seconds_bucket{le="2e-05"} 0
+capmesh_server_reorder_wait_seconds_bucket{le="4e-05"} 0
+capmesh_server_reorder_wait_seconds_bucket{le="8e-05"} 0
+capmesh_server_reorder_wait_seconds_bucket{le="0.00016"} 0
+capmesh_server_reorder_wait_seconds_bucket{le="0.00032"} 0
+capmesh_server_reorder_wait_seconds_bucket{le="0.00064"} 0
+capmesh_server_reorder_wait_seconds_bucket{le="0.00128"} 0
+capmesh_server_reorder_wait_seconds_bucket{le="0.00256"} 0
+capmesh_server_reorder_wait_seconds_bucket{le="0.00512"} 0
+capmesh_server_reorder_wait_seconds_bucket{le="0.01024"} 0
+capmesh_server_reorder_wait_seconds_bucket{le="0.02048"} 0
+capmesh_server_reorder_wait_seconds_bucket{le="0.04096"} 0
+capmesh_server_reorder_wait_seconds_bucket{le="0.08192"} 0
+capmesh_server_reorder_wait_seconds_bucket{le="0.16384"} 0
+capmesh_server_reorder_wait_seconds_bucket{le="0.32768"} 174
+capmesh_server_reorder_wait_seconds_bucket{le="0.65536"} 174
+capmesh_server_reorder_wait_seconds_bucket{le="1.31072"} 174
+capmesh_server_reorder_wait_seconds_bucket{le="+Inf"} 174
+capmesh_server_reorder_wait_seconds_sum 43.69031388100002
+capmesh_server_reorder_wait_seconds_count 174
+# HELP capmesh_server_sequence_gap_events_total Discontinuities detected in agent packet sequences.
+# TYPE capmesh_server_sequence_gap_events_total counter
+capmesh_server_sequence_gap_events_total 0
+# HELP capmesh_server_sequence_gap_packets_total Packets estimated missing from agent packet sequences.
+# TYPE capmesh_server_sequence_gap_packets_total counter
+capmesh_server_sequence_gap_packets_total 0
+# HELP capmesh_server_subscriber_drops_total Packets dropped from full subscriber queues.
+# TYPE capmesh_server_subscriber_drops_total counter
+capmesh_server_subscriber_drops_total 53566
+# HELP capmesh_server_subscriber_queue_usage Subscriber queue utilization ratio.
+# TYPE capmesh_server_subscriber_queue_usage histogram
+capmesh_server_subscriber_queue_usage_bucket{le="0"} 6695
+capmesh_server_subscriber_queue_usage_bucket{le="0.1"} 6791
+capmesh_server_subscriber_queue_usage_bucket{le="0.2"} 6874
+capmesh_server_subscriber_queue_usage_bucket{le="0.30000000000000004"} 6953
+capmesh_server_subscriber_queue_usage_bucket{le="0.4"} 7034
+capmesh_server_subscriber_queue_usage_bucket{le="0.5"} 7115
+capmesh_server_subscriber_queue_usage_bucket{le="0.6"} 7194
+capmesh_server_subscriber_queue_usage_bucket{le="0.7"} 7272
+capmesh_server_subscriber_queue_usage_bucket{le="0.7999999999999999"} 7349
+capmesh_server_subscriber_queue_usage_bucket{le="0.8999999999999999"} 7432
+capmesh_server_subscriber_queue_usage_bucket{le="0.9999999999999999"} 7522
+capmesh_server_subscriber_queue_usage_bucket{le="+Inf"} 8884
+capmesh_server_subscriber_queue_usage_sum 1771.6953125
+capmesh_server_subscriber_queue_usage_count 8884
+# HELP capmesh_server_subscribers Current packet stream subscribers.
+# TYPE capmesh_server_subscribers gauge
+capmesh_server_subscribers 0
+# HELP go_gc_duration_seconds A summary of the wall-time pause (stop-the-world) duration in garbage collection cycles.
+# TYPE go_gc_duration_seconds summary
+go_gc_duration_seconds{quantile="0"} 8.773e-05
+go_gc_duration_seconds{quantile="0.25"} 0.00011386
+go_gc_duration_seconds{quantile="0.5"} 0.000123906
+go_gc_duration_seconds{quantile="0.75"} 0.000136182
+go_gc_duration_seconds{quantile="1"} 0.000491005
+go_gc_duration_seconds_sum 0.007123787
+go_gc_duration_seconds_count 52
+# HELP go_gc_gogc_percent Heap size target percentage configured by the user, otherwise 100. This value is set by the GOGC environment variable, and the runtime/debug.SetGCPercent function. Sourced from /gc/gogc:percent.
+# TYPE go_gc_gogc_percent gauge
+go_gc_gogc_percent 100
+# HELP go_gc_gomemlimit_bytes Go runtime memory limit configured by the user, otherwise math.MaxInt64. This value is set by the GOMEMLIMIT environment variable, and the runtime/debug.SetMemoryLimit function. Sourced from /gc/gomemlimit:bytes.
+# TYPE go_gc_gomemlimit_bytes gauge
+go_gc_gomemlimit_bytes 9.223372036854776e+18
+# HELP go_goroutines Number of goroutines that currently exist.
+# TYPE go_goroutines gauge
+go_goroutines 30
+# HELP go_info Information about the Go environment.
+# TYPE go_info gauge
+go_info{version="go1.24.13"} 1
+# HELP go_memstats_alloc_bytes Number of bytes allocated in heap and currently in use. Equals to /memory/classes/heap/objects:bytes.
+# TYPE go_memstats_alloc_bytes gauge
+go_memstats_alloc_bytes 1.9789976e+07
+# HELP go_memstats_alloc_bytes_total Total number of bytes allocated in heap until now, even if released already. Equals to /gc/heap/allocs:bytes.
+# TYPE go_memstats_alloc_bytes_total counter
+go_memstats_alloc_bytes_total 8.02333184e+08
+# HELP go_memstats_buck_hash_sys_bytes Number of bytes used by the profiling bucket hash table. Equals to /memory/classes/profiling/buckets:bytes.
+# TYPE go_memstats_buck_hash_sys_bytes gauge
+go_memstats_buck_hash_sys_bytes 1.570561e+06
+# HELP go_memstats_frees_total Total number of heap objects frees. Equals to /gc/heap/frees:objects + /gc/heap/tiny/allocs:objects.
+# TYPE go_memstats_frees_total counter
+go_memstats_frees_total 2.196978e+06
+# HELP go_memstats_gc_sys_bytes Number of bytes used for garbage collection system metadata. Equals to /memory/classes/metadata/other:bytes.
+# TYPE go_memstats_gc_sys_bytes gauge
+go_memstats_gc_sys_bytes 3.432608e+06
+# HELP go_memstats_heap_alloc_bytes Number of heap bytes allocated and currently in use, same as go_memstats_alloc_bytes. Equals to /memory/classes/heap/objects:bytes.
+# TYPE go_memstats_heap_alloc_bytes gauge
+go_memstats_heap_alloc_bytes 1.9789976e+07
+# HELP go_memstats_heap_idle_bytes Number of heap bytes waiting to be used. Equals to /memory/classes/heap/released:bytes + /memory/classes/heap/free:bytes.
+# TYPE go_memstats_heap_idle_bytes gauge
+go_memstats_heap_idle_bytes 3.3611776e+07
+# HELP go_memstats_heap_inuse_bytes Number of heap bytes that are in use. Equals to /memory/classes/heap/objects:bytes + /memory/classes/heap/unused:bytes
+# TYPE go_memstats_heap_inuse_bytes gauge
+go_memstats_heap_inuse_bytes 2.674688e+07
+# HELP go_memstats_heap_objects Number of currently allocated objects. Equals to /gc/heap/objects:objects.
+# TYPE go_memstats_heap_objects gauge
+go_memstats_heap_objects 34248
+# HELP go_memstats_heap_released_bytes Number of heap bytes released to OS. Equals to /memory/classes/heap/released:bytes.
+# TYPE go_memstats_heap_released_bytes gauge
+go_memstats_heap_released_bytes 1.2255232e+07
+# HELP go_memstats_heap_sys_bytes Number of heap bytes obtained from system. Equals to /memory/classes/heap/objects:bytes + /memory/classes/heap/unused:bytes + /memory/classes/heap/released:bytes + /memory/classes/heap/free:bytes.
+# TYPE go_memstats_heap_sys_bytes gauge
+go_memstats_heap_sys_bytes 6.0358656e+07
+# HELP go_memstats_last_gc_time_seconds Number of seconds since 1970 of last garbage collection.
+# TYPE go_memstats_last_gc_time_seconds gauge
+go_memstats_last_gc_time_seconds 1.7964037861468642e+09
+# HELP go_memstats_mallocs_total Total number of heap objects allocated, both live and gc-ed. Semantically a counter version for go_memstats_heap_objects gauge. Equals to /gc/heap/allocs:objects + /gc/heap/tiny/allocs:objects.
+# TYPE go_memstats_mallocs_total counter
+go_memstats_mallocs_total 2.231226e+06
+# HELP go_memstats_mcache_inuse_bytes Number of bytes in use by mcache structures. Equals to /memory/classes/metadata/mcache/inuse:bytes.
+# TYPE go_memstats_mcache_inuse_bytes gauge
+go_memstats_mcache_inuse_bytes 77312
+# HELP go_memstats_mcache_sys_bytes Number of bytes used for mcache structures obtained from system. Equals to /memory/classes/metadata/mcache/inuse:bytes + /memory/classes/metadata/mcache/free:bytes.
+# TYPE go_memstats_mcache_sys_bytes gauge
+go_memstats_mcache_sys_bytes 78520
+# HELP go_memstats_mspan_inuse_bytes Number of bytes in use by mspan structures. Equals to /memory/classes/metadata/mspan/inuse:bytes.
+# TYPE go_memstats_mspan_inuse_bytes gauge
+go_memstats_mspan_inuse_bytes 327840
+# HELP go_memstats_mspan_sys_bytes Number of bytes used for mspan structures obtained from system. Equals to /memory/classes/metadata/mspan/inuse:bytes + /memory/classes/metadata/mspan/free:bytes.
+# TYPE go_memstats_mspan_sys_bytes gauge
+go_memstats_mspan_sys_bytes 685440
+# HELP go_memstats_next_gc_bytes Number of heap bytes when next garbage collection will take place. Equals to /gc/heap/goal:bytes.
+# TYPE go_memstats_next_gc_bytes gauge
+go_memstats_next_gc_bytes 2.8100082e+07
+# HELP go_memstats_other_sys_bytes Number of bytes used for other system allocations. Equals to /memory/classes/other:bytes.
+# TYPE go_memstats_other_sys_bytes gauge
+go_memstats_other_sys_bytes 5.155032e+06
+# HELP go_memstats_stack_inuse_bytes Number of bytes obtained from system for stack allocator in non-CGO environments. Equals to /memory/classes/heap/stacks:bytes.
+# TYPE go_memstats_stack_inuse_bytes gauge
+go_memstats_stack_inuse_bytes 2.555904e+06
+# HELP go_memstats_stack_sys_bytes Number of bytes obtained from system for stack allocator. Equals to /memory/classes/heap/stacks:bytes + /memory/classes/os-stacks:bytes.
+# TYPE go_memstats_stack_sys_bytes gauge
+go_memstats_stack_sys_bytes 2.555904e+06
+# HELP go_memstats_sys_bytes Number of bytes obtained from system. Equals to /memory/classes/total:byte.
+# TYPE go_memstats_sys_bytes gauge
+go_memstats_sys_bytes 7.3836721e+07
+# HELP go_sched_gomaxprocs_threads The current runtime.GOMAXPROCS setting, or the number of operating system threads that can execute user-level Go code simultaneously. Sourced from /sched/gomaxprocs:threads.
+# TYPE go_sched_gomaxprocs_threads gauge
+go_sched_gomaxprocs_threads 64
+# HELP go_threads Number of OS threads created.
+# TYPE go_threads gauge
+go_threads 33
+# HELP process_cpu_seconds_total Total user and system CPU time spent in seconds.
+# TYPE process_cpu_seconds_total counter
+process_cpu_seconds_total 5.4
+# HELP process_max_fds Maximum number of open file descriptors.
+# TYPE process_max_fds gauge
+process_max_fds 1.048576e+06
+# HELP process_network_receive_bytes_total Number of bytes received by the process over the network.
+# TYPE process_network_receive_bytes_total counter
+process_network_receive_bytes_total 1.00571805e+08
+# HELP process_network_transmit_bytes_total Number of bytes sent by the process over the network.
+# TYPE process_network_transmit_bytes_total counter
+process_network_transmit_bytes_total 1.72679577e+08
+# HELP process_open_fds Number of open file descriptors.
+# TYPE process_open_fds gauge
+process_open_fds 13
+# HELP process_resident_memory_bytes Resident memory size in bytes.
+# TYPE process_resident_memory_bytes gauge
+process_resident_memory_bytes 7.0590464e+07
+# HELP process_start_time_seconds Start time of the process since unix epoch in seconds.
+# TYPE process_start_time_seconds gauge
+process_start_time_seconds 1.79640335715e+09
+# HELP process_virtual_memory_bytes Virtual memory size in bytes.
+# TYPE process_virtual_memory_bytes gauge
+process_virtual_memory_bytes 1.283629056e+09
+# HELP process_virtual_memory_max_bytes Maximum amount of virtual memory available in bytes.
+# TYPE process_virtual_memory_max_bytes gauge
+process_virtual_memory_max_bytes 1.8446744073709552e+19

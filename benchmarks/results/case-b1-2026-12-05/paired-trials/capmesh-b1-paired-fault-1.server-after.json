@@ -1,0 +1,315 @@
+{
+  "apiVersion": "v1",
+  "kind": "Pod",
+  "metadata": {
+    "annotations": {
+      "cni.projectcalico.org/containerID": "015d62e23a4e75713148b2c055acf5ce6bac4e3d65a30f8437372f807ef8e697",
+      "cni.projectcalico.org/podIP": "172.16.146.183/32",
+      "cni.projectcalico.org/podIPs": "172.16.146.183/32",
+      "k8s.v1.cni.cncf.io/network-status": "[{\n    \"name\": \"k8s-pod-network\",\n    \"ips\": [\n        \"172.16.146.183\"\n    ],\n    \"default\": true,\n    \"dns\": {}\n}]",
+      "kubectl.kubernetes.io/restartedAt": "2026-12-04T17:17:11+07:00"
+    },
+    "creationTimestamp": "2026-12-04T16:55:54Z",
+    "generateName": "capmesh-server-5b68bd58cf-",
+    "labels": {
+      "app.kubernetes.io/name": "capmesh-server",
+      "pod-template-hash": "5b68bd58cf"
+    },
+    "name": "capmesh-server-5b68bd58cf-hvfzv",
+    "namespace": "capmesh",
+    "ownerReferences": [
+      {
+        "apiVersion": "apps/v1",
+        "blockOwnerDeletion": true,
+        "controller": true,
+        "kind": "ReplicaSet",
+        "name": "capmesh-server-5b68bd58cf",
+        "uid": "074e4e95-ba91-4be6-8dc0-abb825396708"
+      }
+    ],
+    "resourceVersion": "403233106",
+    "uid": "fa09b104-a2b5-49e1-826f-6c0e5c7868f6"
+  },
+  "spec": {
+    "containers": [
+      {
+        "env": [
+          {
+            "name": "CAPMESH_BINARY_URL",
+            "valueFrom": {
+              "configMapKeyRef": {
+                "key": "CAPMESH_SERVER_BINARY_URL",
+                "name": "capmesh-config",
+                "optional": true
+              }
+            }
+          },
+          {
+            "name": "CAPMESH_TOKEN",
+            "valueFrom": {
+              "secretKeyRef": {
+                "key": "token",
+                "name": "capmesh-auth"
+              }
+            }
+          },
+          {
+            "name": "CAPMESH_RECORD_DIR"
+          }
+        ],
+        "envFrom": [
+          {
+            "configMapRef": {
+              "name": "capmesh-config"
+            }
+          }
+        ],
+        "image": "harbor-registry:8018/mano/cap-mesh-server:3.0.0",
+        "imagePullPolicy": "IfNotPresent",
+        "livenessProbe": {
+          "failureThreshold": 3,
+          "initialDelaySeconds": 10,
+          "periodSeconds": 10,
+          "successThreshold": 1,
+          "tcpSocket": {
+            "port": "grpc"
+          },
+          "timeoutSeconds": 1
+        },
+        "name": "server",
+        "ports": [
+          {
+            "containerPort": 18443,
+            "name": "grpc",
+            "protocol": "TCP"
+          },
+          {
+            "containerPort": 19090,
+            "name": "metrics",
+            "protocol": "TCP"
+          },
+          {
+            "containerPort": 16060,
+            "name": "pprof",
+            "protocol": "TCP"
+          }
+        ],
+        "readinessProbe": {
+          "failureThreshold": 3,
+          "initialDelaySeconds": 2,
+          "periodSeconds": 10,
+          "successThreshold": 1,
+          "tcpSocket": {
+            "port": "grpc"
+          },
+          "timeoutSeconds": 1
+        },
+        "resources": {
+          "limits": {
+            "cpu": "2",
+            "memory": "1Gi"
+          },
+          "requests": {
+            "cpu": "250m",
+            "memory": "256Mi"
+          }
+        },
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "volumeMounts": [
+          {
+            "mountPath": "/run/capmesh",
+            "name": "runtime-bin"
+          },
+          {
+            "mountPath": "/var/run/capmesh/tls",
+            "name": "tls",
+            "readOnly": true
+          },
+          {
+            "mountPath": "/app/captures",
+            "name": "captures"
+          },
+          {
+            "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+            "name": "kube-api-access-rf95d",
+            "readOnly": true
+          }
+        ]
+      }
+    ],
+    "dnsPolicy": "ClusterFirst",
+    "enableServiceLinks": true,
+    "nodeName": "bchnicom01",
+    "preemptionPolicy": "PreemptLowerPriority",
+    "priority": 0,
+    "restartPolicy": "Always",
+    "schedulerName": "default-scheduler",
+    "securityContext": {
+      "fsGroup": 65532,
+      "fsGroupChangePolicy": "OnRootMismatch"
+    },
+    "serviceAccount": "capmesh-server",
+    "serviceAccountName": "capmesh-server",
+    "terminationGracePeriodSeconds": 30,
+    "tolerations": [
+      {
+        "effect": "NoExecute",
+        "key": "node.kubernetes.io/not-ready",
+        "operator": "Exists",
+        "tolerationSeconds": 300
+      },
+      {
+        "effect": "NoExecute",
+        "key": "node.kubernetes.io/unreachable",
+        "operator": "Exists",
+        "tolerationSeconds": 300
+      }
+    ],
+    "volumes": [
+      {
+        "emptyDir": {},
+        "name": "runtime-bin"
+      },
+      {
+        "name": "tls",
+        "secret": {
+          "defaultMode": 420,
+          "secretName": "capmesh-tls"
+        }
+      },
+      {
+        "name": "captures",
+        "persistentVolumeClaim": {
+          "claimName": "capmesh-captures"
+        }
+      },
+      {
+        "name": "kube-api-access-rf95d",
+        "projected": {
+          "defaultMode": 420,
+          "sources": [
+            {
+              "serviceAccountToken": {
+                "expirationSeconds": 3607,
+                "path": "token"
+              }
+            },
+            {
+              "configMap": {
+                "items": [
+                  {
+                    "key": "ca.crt",
+                    "path": "ca.crt"
+                  }
+                ],
+                "name": "kube-root-ca.crt"
+              }
+            },
+            {
+              "downwardAPI": {
+                "items": [
+                  {
+                    "fieldRef": {
+                      "apiVersion": "v1",
+                      "fieldPath": "metadata.namespace"
+                    },
+                    "path": "namespace"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "status": {
+    "conditions": [
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-04T16:56:06Z",
+        "status": "True",
+        "type": "PodReadyToStartContainers"
+      },
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-04T16:55:54Z",
+        "status": "True",
+        "type": "Initialized"
+      },
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-04T16:56:07Z",
+        "status": "True",
+        "type": "Ready"
+      },
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-04T16:56:07Z",
+        "status": "True",
+        "type": "ContainersReady"
+      },
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-04T16:55:54Z",
+        "status": "True",
+        "type": "PodScheduled"
+      }
+    ],
+    "containerStatuses": [
+      {
+        "containerID": "containerd://b59d9aec179ec46d6d841c1084a3e04e5412bd29ce1dcaa3f133adfac069d91b",
+        "image": "harbor-registry:8018/mano/cap-mesh-server:3.0.0",
+        "imageID": "harbor-registry:8018/mano/cap-mesh-server@sha256:c2d8712c414700157dd34b126c091e84feb059984f7a61416b4f747704fdb6c7",
+        "lastState": {},
+        "name": "server",
+        "ready": true,
+        "restartCount": 0,
+        "started": true,
+        "state": {
+          "running": {
+            "startedAt": "2026-12-04T16:56:05Z"
+          }
+        },
+        "volumeMounts": [
+          {
+            "mountPath": "/run/capmesh",
+            "name": "runtime-bin"
+          },
+          {
+            "mountPath": "/var/run/capmesh/tls",
+            "name": "tls",
+            "readOnly": true,
+            "recursiveReadOnly": "Disabled"
+          },
+          {
+            "mountPath": "/app/captures",
+            "name": "captures"
+          },
+          {
+            "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+            "name": "kube-api-access-rf95d",
+            "readOnly": true,
+            "recursiveReadOnly": "Disabled"
+          }
+        ]
+      }
+    ],
+    "hostIP": "192.168.5.87",
+    "hostIPs": [
+      {
+        "ip": "192.168.5.87"
+      }
+    ],
+    "phase": "Running",
+    "podIP": "172.16.146.183",
+    "podIPs": [
+      {
+        "ip": "172.16.146.183"
+      }
+    ],
+    "qosClass": "Burstable",
+    "startTime": "2026-12-04T16:55:54Z"
+  }
+}

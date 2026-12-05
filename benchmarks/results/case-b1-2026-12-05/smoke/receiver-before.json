@@ -1,0 +1,263 @@
+{
+  "apiVersion": "v1",
+  "kind": "Pod",
+  "metadata": {
+    "annotations": {
+      "cni.projectcalico.org/containerID": "3887f216865ff3d9347765be152efbc3782448cb72546132f5fdfceb2836dc2c",
+      "cni.projectcalico.org/podIP": "172.16.213.50/32",
+      "cni.projectcalico.org/podIPs": "172.16.213.50/32",
+      "k8s.v1.cni.cncf.io/network-status": "[{\n    \"name\": \"k8s-pod-network\",\n    \"ips\": [\n        \"172.16.213.50\"\n    ],\n    \"default\": true,\n    \"dns\": {}\n}]",
+      "kubectl.kubernetes.io/restartedAt": "2026-12-04T23:56:07+07:00"
+    },
+    "creationTimestamp": "2026-12-04T16:56:07Z",
+    "generateName": "capmesh-benchmark-receiver-58fcff468-",
+    "labels": {
+      "app.kubernetes.io/component": "receiver",
+      "app.kubernetes.io/name": "capmesh-benchmark",
+      "pod-template-hash": "58fcff468"
+    },
+    "name": "capmesh-benchmark-receiver-58fcff468-54qh4",
+    "namespace": "capmesh",
+    "ownerReferences": [
+      {
+        "apiVersion": "apps/v1",
+        "blockOwnerDeletion": true,
+        "controller": true,
+        "kind": "ReplicaSet",
+        "name": "capmesh-benchmark-receiver-58fcff468",
+        "uid": "bf4a18ea-9d05-4058-b2de-7ff71bfab309"
+      }
+    ],
+    "resourceVersion": "403233258",
+    "uid": "2431df40-698e-4e1e-bf77-c0fe5fd7ae07"
+  },
+  "spec": {
+    "containers": [
+      {
+        "args": [
+          "receiver",
+          "--listen=:9000",
+          "--control-listen=:9001",
+          "--read-buffer=4194304",
+          "--read-delay=0s"
+        ],
+        "env": [
+          {
+            "name": "CAPMESH_BINARY_URL",
+            "value": "http://192.168.5.90:20200/capmesh-benchmark"
+          }
+        ],
+        "image": "harbor-registry:8018/mano/cap-mesh-bench:3.0.0",
+        "imagePullPolicy": "IfNotPresent",
+        "name": "receiver",
+        "ports": [
+          {
+            "containerPort": 9000,
+            "name": "traffic",
+            "protocol": "UDP"
+          },
+          {
+            "containerPort": 9001,
+            "name": "control",
+            "protocol": "TCP"
+          }
+        ],
+        "readinessProbe": {
+          "failureThreshold": 3,
+          "httpGet": {
+            "path": "/healthz",
+            "port": "control",
+            "scheme": "HTTP"
+          },
+          "periodSeconds": 10,
+          "successThreshold": 1,
+          "timeoutSeconds": 1
+        },
+        "resources": {
+          "limits": {
+            "memory": "128Mi"
+          },
+          "requests": {
+            "cpu": "100m",
+            "memory": "32Mi"
+          }
+        },
+        "securityContext": {
+          "allowPrivilegeEscalation": false,
+          "capabilities": {
+            "drop": [
+              "ALL"
+            ]
+          },
+          "readOnlyRootFilesystem": true
+        },
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "volumeMounts": [
+          {
+            "mountPath": "/run/capmesh",
+            "name": "runtime-bin"
+          },
+          {
+            "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+            "name": "kube-api-access-xprgz",
+            "readOnly": true
+          }
+        ]
+      }
+    ],
+    "dnsPolicy": "ClusterFirst",
+    "enableServiceLinks": true,
+    "nodeName": "bchnicom04",
+    "preemptionPolicy": "PreemptLowerPriority",
+    "priority": 0,
+    "restartPolicy": "Always",
+    "schedulerName": "default-scheduler",
+    "securityContext": {
+      "fsGroup": 65532,
+      "runAsNonRoot": true,
+      "seccompProfile": {
+        "type": "RuntimeDefault"
+      }
+    },
+    "serviceAccount": "default",
+    "serviceAccountName": "default",
+    "terminationGracePeriodSeconds": 30,
+    "tolerations": [
+      {
+        "effect": "NoExecute",
+        "key": "node.kubernetes.io/not-ready",
+        "operator": "Exists",
+        "tolerationSeconds": 300
+      },
+      {
+        "effect": "NoExecute",
+        "key": "node.kubernetes.io/unreachable",
+        "operator": "Exists",
+        "tolerationSeconds": 300
+      }
+    ],
+    "volumes": [
+      {
+        "emptyDir": {},
+        "name": "runtime-bin"
+      },
+      {
+        "name": "kube-api-access-xprgz",
+        "projected": {
+          "defaultMode": 420,
+          "sources": [
+            {
+              "serviceAccountToken": {
+                "expirationSeconds": 3607,
+                "path": "token"
+              }
+            },
+            {
+              "configMap": {
+                "items": [
+                  {
+                    "key": "ca.crt",
+                    "path": "ca.crt"
+                  }
+                ],
+                "name": "kube-root-ca.crt"
+              }
+            },
+            {
+              "downwardAPI": {
+                "items": [
+                  {
+                    "fieldRef": {
+                      "apiVersion": "v1",
+                      "fieldPath": "metadata.namespace"
+                    },
+                    "path": "namespace"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "status": {
+    "conditions": [
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-04T16:56:11Z",
+        "status": "True",
+        "type": "PodReadyToStartContainers"
+      },
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-04T16:56:07Z",
+        "status": "True",
+        "type": "Initialized"
+      },
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-04T16:56:11Z",
+        "status": "True",
+        "type": "Ready"
+      },
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-04T16:56:11Z",
+        "status": "True",
+        "type": "ContainersReady"
+      },
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-12-04T16:56:07Z",
+        "status": "True",
+        "type": "PodScheduled"
+      }
+    ],
+    "containerStatuses": [
+      {
+        "containerID": "containerd://6d3a27f54ddd3ce99934bd5acf673ab107441da2d2ff5e47694e81c410a1c564",
+        "image": "harbor-registry:8018/mano/cap-mesh-bench:3.0.0",
+        "imageID": "harbor-registry:8018/mano/cap-mesh-bench@sha256:a8b633cc42d21b1e31aa1c1e9f287b2fd2380eb7f569bfd72820c272970e1fd2",
+        "lastState": {},
+        "name": "receiver",
+        "ready": true,
+        "restartCount": 0,
+        "started": true,
+        "state": {
+          "running": {
+            "startedAt": "2026-12-04T16:56:11Z"
+          }
+        },
+        "volumeMounts": [
+          {
+            "mountPath": "/run/capmesh",
+            "name": "runtime-bin"
+          },
+          {
+            "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+            "name": "kube-api-access-xprgz",
+            "readOnly": true,
+            "recursiveReadOnly": "Disabled"
+          }
+        ]
+      }
+    ],
+    "hostIP": "192.168.5.6",
+    "hostIPs": [
+      {
+        "ip": "192.168.5.6"
+      }
+    ],
+    "phase": "Running",
+    "podIP": "172.16.213.50",
+    "podIPs": [
+      {
+        "ip": "172.16.213.50"
+      }
+    ],
+    "qosClass": "Burstable",
+    "startTime": "2026-12-04T16:56:07Z"
+  }
+}

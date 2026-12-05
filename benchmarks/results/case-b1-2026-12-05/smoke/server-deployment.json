@@ -1,0 +1,202 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "annotations": {
+      "deployment.kubernetes.io/revision": "3",
+      "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"apps/v1\",\"kind\":\"Deployment\",\"metadata\":{\"annotations\":{},\"name\":\"capmesh-server\",\"namespace\":\"capmesh\"},\"spec\":{\"replicas\":1,\"selector\":{\"matchLabels\":{\"app.kubernetes.io/name\":\"capmesh-server\"}},\"template\":{\"metadata\":{\"labels\":{\"app.kubernetes.io/name\":\"capmesh-server\"}},\"spec\":{\"containers\":[{\"env\":[{\"name\":\"CAPMESH_BINARY_URL\",\"valueFrom\":{\"configMapKeyRef\":{\"key\":\"CAPMESH_SERVER_BINARY_URL\",\"name\":\"capmesh-config\",\"optional\":true}}},{\"name\":\"CAPMESH_TOKEN\",\"valueFrom\":{\"secretKeyRef\":{\"key\":\"token\",\"name\":\"capmesh-auth\"}}}],\"envFrom\":[{\"configMapRef\":{\"name\":\"capmesh-config\"}}],\"image\":\"harbor-registry:8018/mano/cap-mesh-server:3.0.0\",\"imagePullPolicy\":\"IfNotPresent\",\"livenessProbe\":{\"initialDelaySeconds\":10,\"tcpSocket\":{\"port\":\"grpc\"}},\"name\":\"server\",\"ports\":[{\"containerPort\":18443,\"name\":\"grpc\"},{\"containerPort\":19090,\"name\":\"metrics\"},{\"containerPort\":16060,\"name\":\"pprof\"}],\"readinessProbe\":{\"initialDelaySeconds\":2,\"tcpSocket\":{\"port\":\"grpc\"}},\"resources\":{\"limits\":{\"cpu\":\"2\",\"memory\":\"1Gi\"},\"requests\":{\"cpu\":\"250m\",\"memory\":\"256Mi\"}},\"volumeMounts\":[{\"mountPath\":\"/run/capmesh\",\"name\":\"runtime-bin\"},{\"mountPath\":\"/var/run/capmesh/tls\",\"name\":\"tls\",\"readOnly\":true},{\"mountPath\":\"/app/captures\",\"name\":\"captures\"}]}],\"securityContext\":{\"fsGroup\":65532,\"fsGroupChangePolicy\":\"OnRootMismatch\"},\"serviceAccountName\":\"capmesh-server\",\"volumes\":[{\"emptyDir\":{},\"name\":\"runtime-bin\"},{\"name\":\"tls\",\"secret\":{\"secretName\":\"capmesh-tls\"}},{\"name\":\"captures\",\"persistentVolumeClaim\":{\"claimName\":\"capmesh-captures\"}}]}}}}\n"
+    },
+    "creationTimestamp": "2026-12-04T10:08:07Z",
+    "generation": 3,
+    "name": "capmesh-server",
+    "namespace": "capmesh",
+    "resourceVersion": "403233125",
+    "uid": "eb39051b-c801-464e-9031-7e18252eb5e1"
+  },
+  "spec": {
+    "progressDeadlineSeconds": 600,
+    "replicas": 1,
+    "revisionHistoryLimit": 10,
+    "selector": {
+      "matchLabels": {
+        "app.kubernetes.io/name": "capmesh-server"
+      }
+    },
+    "strategy": {
+      "rollingUpdate": {
+        "maxSurge": "25%",
+        "maxUnavailable": "25%"
+      },
+      "type": "RollingUpdate"
+    },
+    "template": {
+      "metadata": {
+        "annotations": {
+          "kubectl.kubernetes.io/restartedAt": "2026-12-04T17:17:11+07:00"
+        },
+        "creationTimestamp": null,
+        "labels": {
+          "app.kubernetes.io/name": "capmesh-server"
+        }
+      },
+      "spec": {
+        "containers": [
+          {
+            "env": [
+              {
+                "name": "CAPMESH_BINARY_URL",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "key": "CAPMESH_SERVER_BINARY_URL",
+                    "name": "capmesh-config",
+                    "optional": true
+                  }
+                }
+              },
+              {
+                "name": "CAPMESH_TOKEN",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "token",
+                    "name": "capmesh-auth"
+                  }
+                }
+              },
+              {
+                "name": "CAPMESH_RECORD_DIR"
+              }
+            ],
+            "envFrom": [
+              {
+                "configMapRef": {
+                  "name": "capmesh-config"
+                }
+              }
+            ],
+            "image": "harbor-registry:8018/mano/cap-mesh-server:3.0.0",
+            "imagePullPolicy": "IfNotPresent",
+            "livenessProbe": {
+              "failureThreshold": 3,
+              "initialDelaySeconds": 10,
+              "periodSeconds": 10,
+              "successThreshold": 1,
+              "tcpSocket": {
+                "port": "grpc"
+              },
+              "timeoutSeconds": 1
+            },
+            "name": "server",
+            "ports": [
+              {
+                "containerPort": 18443,
+                "name": "grpc",
+                "protocol": "TCP"
+              },
+              {
+                "containerPort": 19090,
+                "name": "metrics",
+                "protocol": "TCP"
+              },
+              {
+                "containerPort": 16060,
+                "name": "pprof",
+                "protocol": "TCP"
+              }
+            ],
+            "readinessProbe": {
+              "failureThreshold": 3,
+              "initialDelaySeconds": 2,
+              "periodSeconds": 10,
+              "successThreshold": 1,
+              "tcpSocket": {
+                "port": "grpc"
+              },
+              "timeoutSeconds": 1
+            },
+            "resources": {
+              "limits": {
+                "cpu": "2",
+                "memory": "1Gi"
+              },
+              "requests": {
+                "cpu": "250m",
+                "memory": "256Mi"
+              }
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File",
+            "volumeMounts": [
+              {
+                "mountPath": "/run/capmesh",
+                "name": "runtime-bin"
+              },
+              {
+                "mountPath": "/var/run/capmesh/tls",
+                "name": "tls",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/app/captures",
+                "name": "captures"
+              }
+            ]
+          }
+        ],
+        "dnsPolicy": "ClusterFirst",
+        "restartPolicy": "Always",
+        "schedulerName": "default-scheduler",
+        "securityContext": {
+          "fsGroup": 65532,
+          "fsGroupChangePolicy": "OnRootMismatch"
+        },
+        "serviceAccount": "capmesh-server",
+        "serviceAccountName": "capmesh-server",
+        "terminationGracePeriodSeconds": 30,
+        "volumes": [
+          {
+            "emptyDir": {},
+            "name": "runtime-bin"
+          },
+          {
+            "name": "tls",
+            "secret": {
+              "defaultMode": 420,
+              "secretName": "capmesh-tls"
+            }
+          },
+          {
+            "name": "captures",
+            "persistentVolumeClaim": {
+              "claimName": "capmesh-captures"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "status": {
+    "availableReplicas": 1,
+    "conditions": [
+      {
+        "lastTransitionTime": "2026-12-04T10:08:48Z",
+        "lastUpdateTime": "2026-12-04T10:08:48Z",
+        "message": "Deployment has minimum availability.",
+        "reason": "MinimumReplicasAvailable",
+        "status": "True",
+        "type": "Available"
+      },
+      {
+        "lastTransitionTime": "2026-12-04T10:08:07Z",
+        "lastUpdateTime": "2026-12-04T16:56:07Z",
+        "message": "ReplicaSet \"capmesh-server-5b68bd58cf\" has successfully progressed.",
+        "reason": "NewReplicaSetAvailable",
+        "status": "True",
+        "type": "Progressing"
+      }
+    ],
+    "observedGeneration": 3,
+    "readyReplicas": 1,
+    "replicas": 1,
+    "updatedReplicas": 1
+  }
+}
