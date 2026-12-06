@@ -20,6 +20,10 @@ data:
   CAPMESH_SERVER_REBATCH_MAX_BYTES: "1048576"
   CAPMESH_SERVER_REBATCH_MAX_DELAY: 10ms
   CAPMESH_SERVER_PACKED_TRANSPORT_ENABLED: "true"
+  # Phase 4B split control/data stream (Connect + ConnectData). Requires server replicas=1.
+  CAPMESH_SERVER_SPLIT_STREAM_ENABLED: "false"
+  CAPMESH_SERVER_AGENT_HEARTBEAT_TIMEOUT: 30s
+  CAPMESH_SERVER_STOP_DRAIN_TIMEOUT: 5s
   CAPMESH_TLS_CERT: /var/run/capmesh/tls/tls.crt
   CAPMESH_TLS_KEY: /var/run/capmesh/tls/tls.key
   CAPMESH_SUBSCRIBER_QUEUE_SIZE: "256"
@@ -53,6 +57,11 @@ data:
   CAPMESH_AGENT_BATCH_MAX_BYTES: "1048576"
   CAPMESH_AGENT_BATCH_MAX_DELAY: 10ms
   CAPMESH_AGENT_TRANSPORT_PROTOCOL: auto
+  # Phase 4 stream mode: combined (safe default), auto (recommended for canary), or split (strict).
+  CAPMESH_AGENT_STREAM_MODE: combined
+  # Separate TCP/gRPC ClientConn for ConnectData in split mode (locked default true by Step 3 C1b gate).
+  CAPMESH_AGENT_DATA_SEPARATE_CONN: "true"
+  CAPMESH_AGENT_MAX_ACTIVE_CAPTURES: "256"
   CAPMESH_CAPTURE_LOG_INTERVAL: 10s
   CAPMESH_INTERFACES_FROM_KUBERNETES: "true"
   CAPMESH_INTERFACES: ""
