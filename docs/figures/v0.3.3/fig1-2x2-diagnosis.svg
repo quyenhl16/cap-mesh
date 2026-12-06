@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="470" viewBox="0 0 960 470" role="img" aria-label="Fig 1: 2x2 Loss Diagnosis Across Live gRPC, Offline PCAPNG+TShark, and Independent tcpdump">
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; fill: #1F2937; }
+    .title { font-size: 16px; font-weight: 700; }
+    .subtitle { font-size: 11.5px; fill: #4B5563; }
+    .panel-title { font-size: 13px; font-weight: 700; }
+    .label { font-size: 10.5px; }
+    .small { font-size: 9.5px; fill: #4B5563; }
+    .val { font-size: 10px; font-weight: 700; }
+    .footer { font-size: 9px; fill: #4B5563; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+  </style>
+  <defs>
+    <pattern id="hatch-orange" width="6" height="6" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <rect width="6" height="6" fill="#E69F00"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.45"/>
+    </pattern>
+    <pattern id="hatch-vermillion" width="6" height="6" patternTransform="rotate(-45 0 0)" patternUnits="userSpaceOnUse">
+      <rect width="6" height="6" fill="#D55E00"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.45"/>
+    </pattern>
+  </defs>
+  <rect x="0" y="0" width="960" height="470" fill="#FFFFFF"/>
+  <text x="24" y="30" class="title">Fig 1. 2x2 Loss Attribution Across Three Independent Capture Paths (CapMesh 0.3.3)</text>
+  <text x="24" y="48" class="subtitle">Opposite signatures separate application UDP buffer drops (SubscriberOnly) from slow-observer drops (ReceiverOnly), verified 4-way with TShark 3.6.11.</text>
+  <rect x="24" y="59" width="14" height="10" fill="#0072B2" stroke="#1F2937" stroke-width="0.6"/>
+  <text x="44" y="68" class="label">Both (App + Capture)</text>
+  <rect x="259" y="59" width="14" height="10" fill="url(#hatch-orange)" stroke="#1F2937" stroke-width="0.6"/>
+  <text x="279" y="68" class="label">SubscriberOnly (App Socket Drop)</text>
+  <rect x="494" y="59" width="14" height="10" fill="url(#hatch-vermillion)" stroke="#1F2937" stroke-width="0.6"/>
+  <text x="514" y="68" class="label">ReceiverOnly (Capture Observer Drop)</text>
+  <rect x="24" y="86" width="444" height="302" rx="6" fill="#F9FAFB" stroke="#E5E7EB"/>
+  <text x="38" y="110" class="panel-title">A. Case C — Slow App Receiver (10k pkts @ 1k pps)</text>
+  <text x="38" y="126" class="small">SubscriberOnly == /proc/net/udp socketDrops (0 ReceiverOnly, 0 Neither)</text>
+  <text x="38" y="148" class="label" font-weight="600">CapMesh Live gRPC (Case C)</text>
+  <text x="454" y="148" class="small" text-anchor="end">runId 171d107c | socketDrops = 4978 (1:1)</text>
+  <rect x="38" y="155" width="416" height="22" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.6"/>
+  <rect x="38.0" y="155" width="208.9" height="22" fill="#0072B2"/>
+  <text x="142.5" y="170" class="val" fill="#FFFFFF" text-anchor="middle">Both 50.2%</text>
+  <rect x="246.9" y="155" width="207.1" height="22" fill="url(#hatch-orange)"/>
+  <text x="350.5" y="170" class="val" fill="#1F2937" text-anchor="middle">SubOnly 49.8%</text>
+  <text x="38" y="210" class="label" font-weight="600">CapMesh PCAPNG + TShark</text>
+  <text x="454" y="210" class="small" text-anchor="end">runId 21f0c6a2 | socketDrops = 4976 · 4-way SHA</text>
+  <rect x="38" y="217" width="416" height="22" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.6"/>
+  <rect x="38.0" y="217" width="209.0" height="22" fill="#0072B2"/>
+  <text x="142.5" y="232" class="val" fill="#FFFFFF" text-anchor="middle">Both 50.2%</text>
+  <rect x="247.0" y="217" width="207.0" height="22" fill="url(#hatch-orange)"/>
+  <text x="350.5" y="232" class="val" fill="#1F2937" text-anchor="middle">SubOnly 49.8%</text>
+  <text x="38" y="272" class="label" font-weight="600">Host tcpdump #1 (cali* veth)</text>
+  <text x="454" y="272" class="small" text-anchor="end">runId b4799e95 | socketDrops = 4976 · kdrop=0</text>
+  <rect x="38" y="279" width="416" height="22" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.6"/>
+  <rect x="38.0" y="279" width="209.0" height="22" fill="#0072B2"/>
+  <text x="142.5" y="294" class="val" fill="#FFFFFF" text-anchor="middle">Both 50.2%</text>
+  <rect x="247.0" y="279" width="207.0" height="22" fill="url(#hatch-orange)"/>
+  <text x="350.5" y="294" class="val" fill="#1F2937" text-anchor="middle">SubOnly 49.8%</text>
+  <text x="38" y="334" class="label" font-weight="600">Host tcpdump #2 (cali* veth)</text>
+  <text x="454" y="334" class="small" text-anchor="end">runId d02173c8 | socketDrops = 4975 · kdrop=0</text>
+  <rect x="38" y="341" width="416" height="22" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.6"/>
+  <rect x="38.0" y="341" width="209.0" height="22" fill="#0072B2"/>
+  <text x="142.5" y="356" class="val" fill="#FFFFFF" text-anchor="middle">Both 50.2%</text>
+  <rect x="247.0" y="341" width="207.0" height="22" fill="url(#hatch-orange)"/>
+  <text x="350.5" y="356" class="val" fill="#1F2937" text-anchor="middle">SubOnly 49.8%</text>
+  <rect x="492" y="86" width="444" height="302" rx="6" fill="#F9FAFB" stroke="#E5E7EB"/>
+  <text x="506" y="110" class="panel-title">B. Case B1 — Slow Capture Subscriber (30k pkts @ 1k pps)</text>
+  <text x="506" y="126" class="small">ReceiverOnly == capmesh_server_subscriber_drops_total (Fast peer 0% loss)</text>
+  <text x="506" y="148" class="label" font-weight="600">Live gRPC: Fast Peer (sub-0)</text>
+  <text x="922" y="148" class="small" text-anchor="end">runId beb07622 | 0% loss (isolated fan-out)</text>
+  <rect x="506" y="155" width="416" height="22" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.6"/>
+  <rect x="506.0" y="155" width="416.0" height="22" fill="#0072B2"/>
+  <text x="714.0" y="170" class="val" fill="#FFFFFF" text-anchor="middle">Both 100.0%</text>
+  <text x="506" y="210" class="label" font-weight="600">Live gRPC: Slow Sub (sub-1)</text>
+  <text x="922" y="210" class="small" text-anchor="end">runId beb07622 | srvDrops = 26776 (1:1)</text>
+  <rect x="506" y="217" width="416" height="22" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.6"/>
+  <rect x="506.0" y="217" width="44.7" height="22" fill="#0072B2"/>
+  <rect x="550.7" y="217" width="371.3" height="22" fill="url(#hatch-vermillion)"/>
+  <text x="736.4" y="232" class="val" fill="#FFFFFF" text-anchor="middle">RecvOnly 89.3%</text>
+  <text x="506" y="272" class="label" font-weight="600">PCAPNG+TShark: Fast (sub-0)</text>
+  <text x="922" y="272" class="small" text-anchor="end">runId 92f389d1 | 30,000/30,000 · 4-way SHA</text>
+  <rect x="506" y="279" width="416" height="22" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.6"/>
+  <rect x="506.0" y="279" width="416.0" height="22" fill="#0072B2"/>
+  <text x="714.0" y="294" class="val" fill="#FFFFFF" text-anchor="middle">Both 100.0%</text>
+  <text x="506" y="334" class="label" font-weight="600">PCAPNG+TShark: Slow (sub-1)</text>
+  <text x="922" y="334" class="small" text-anchor="end">runId 92f389d1 | srvDrops = 26752 · 4-way SHA</text>
+  <rect x="506" y="341" width="416" height="22" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.6"/>
+  <rect x="506.0" y="341" width="45.0" height="22" fill="#0072B2"/>
+  <rect x="551.0" y="341" width="371.0" height="22" fill="url(#hatch-vermillion)"/>
+  <text x="736.5" y="356" class="val" fill="#FFFFFF" text-anchor="middle">RecvOnly 89.2%</text>
+  <text x="24" y="416" class="small">Healthy controls (all 0% loss, Neither=0): Live Case C (10000/10000) | Live Case B1 (30000/30000) | PCAPNG calib (10000/10000) | host tcpdump normal (10000/10000, kdrop=0) | kubectl debug --custom (5000/5000, kdrop=0).</text>
+  <text x="24" y="432" class="small">Every PCAP/PCAPNG file matches 4-way sequenceSetSha256 (raw Go == raw TShark == redacted Go == redacted TShark) with 0 audit hits.</text>
+  <line x1="20" y1="444" x2="940" y2="444" stroke="#E5E7EB" stroke-width="1"/>
+  <text x="20" y="460" class="footer">Source: CapMesh 0.3.3 | v0.3.3-927a307 (public commit) | archive sha256:fcf636f0cf0b | 631 verified files / 0 audit hits | generate_cfp_charts.py</text>
+</svg>

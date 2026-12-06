@@ -1,0 +1,166 @@
+{
+  "archiveSha256": "fcf636f0cf0b9412311e099d0db1c543826c223735b17c37efb467656bfa032e",
+  "caseB1": [
+    {
+      "both": 30000,
+      "counterLabel": "0% loss (isolated fan-out)",
+      "label": "Live gRPC: Fast Peer (sub-0)",
+      "receiverOnly": 0,
+      "runId": "beb07622",
+      "sent": 30000,
+      "subscriberOnly": 0
+    },
+    {
+      "both": 3224,
+      "counterLabel": "srvDrops = 26776 (1:1)",
+      "label": "Live gRPC: Slow Sub (sub-1)",
+      "receiverOnly": 26776,
+      "runId": "beb07622",
+      "sent": 30000,
+      "subscriberOnly": 0
+    },
+    {
+      "both": 30000,
+      "counterLabel": "30,000/30,000 \u00b7 4-way SHA",
+      "label": "PCAPNG+TShark: Fast (sub-0)",
+      "receiverOnly": 0,
+      "runId": "92f389d1",
+      "sent": 30000,
+      "subscriberOnly": 0
+    },
+    {
+      "both": 3248,
+      "counterLabel": "srvDrops = 26752 \u00b7 4-way SHA",
+      "label": "PCAPNG+TShark: Slow (sub-1)",
+      "receiverOnly": 26752,
+      "runId": "92f389d1",
+      "sent": 30000,
+      "subscriberOnly": 0
+    }
+  ],
+  "caseC": [
+    {
+      "both": 5022,
+      "counterLabel": "socketDrops = 4978 (1:1)",
+      "label": "CapMesh Live gRPC (Case C)",
+      "receiverOnly": 0,
+      "runId": "171d107c",
+      "sent": 10000,
+      "subscriberOnly": 4978
+    },
+    {
+      "both": 5024,
+      "counterLabel": "socketDrops = 4976 \u00b7 4-way SHA",
+      "label": "CapMesh PCAPNG + TShark",
+      "receiverOnly": 0,
+      "runId": "21f0c6a2",
+      "sent": 10000,
+      "subscriberOnly": 4976
+    },
+    {
+      "both": 5024,
+      "counterLabel": "socketDrops = 4976 \u00b7 kdrop=0",
+      "label": "Host tcpdump #1 (cali* veth)",
+      "receiverOnly": 0,
+      "runId": "b4799e95",
+      "sent": 10000,
+      "subscriberOnly": 4976
+    },
+    {
+      "both": 5025,
+      "counterLabel": "socketDrops = 4975 \u00b7 kdrop=0",
+      "label": "Host tcpdump #2 (cali* veth)",
+      "receiverOnly": 0,
+      "runId": "d02173c8",
+      "sent": 10000,
+      "subscriberOnly": 4975
+    }
+  ],
+  "controls": {
+    "kubectlDebugNormal": {
+      "auditHits": 0,
+      "both": 5000,
+      "captureMethod": "kubectl-debug-netadmin-custom-root",
+      "droppedByKernel": 0,
+      "fourWayShaMatch": true,
+      "job": "v033-kdebug-normal",
+      "neither": 0,
+      "path": "kubectl debug --custom",
+      "receiverOnly": 0,
+      "runId": "308acfeb",
+      "sent": 5000,
+      "sequenceSetSha256": "1580fcfa77255bf7af43dd809450b9fced82475b9ba68bd20d41997b95243d79",
+      "socketDrops": 0,
+      "subscriberOnly": 0,
+      "udpRcvbufErrors": 0
+    },
+    "liveCaseB1": {
+      "both": 30000,
+      "fastSubBoth": 30000,
+      "job": "v033-reg-caseb1-control",
+      "kind": "caseb1_control",
+      "label": "Case B1 Control\n(Live gRPC)",
+      "neither": 0,
+      "path": "CapMesh Live gRPC",
+      "receiverOnly": 0,
+      "runId": "831b7305",
+      "sent": 30000,
+      "serverDropDelta": 0,
+      "socketDrops": 0,
+      "subscriberOnly": 0,
+      "udpRcvbufErrors": 0
+    },
+    "liveCaseC": {
+      "both": 10000,
+      "job": "v033-reg-casec-control",
+      "kind": "casec_control",
+      "label": "Case C Control\n(Live gRPC)",
+      "neither": 0,
+      "path": "CapMesh Live gRPC",
+      "receiverOnly": 0,
+      "runId": "5808869e",
+      "sent": 10000,
+      "serverDropDelta": 0,
+      "socketDrops": 0,
+      "subscriberOnly": 0,
+      "udpRcvbufErrors": 0
+    },
+    "pcapngCalib": {
+      "auditHits": 0,
+      "both": 10000,
+      "fourWayShaMatch": true,
+      "job": "v033-art-calib",
+      "liveScanMatch": true,
+      "neither": 0,
+      "path": "Offline PCAPNG + TShark 3.6.11",
+      "receiverOnly": 0,
+      "runId": "837893dc",
+      "sent": 10000,
+      "sequenceSetSha256": "a658f34417004048e470697bf202006272fd1e2f99bf3b9051a56fbef15a586c",
+      "serverDropDelta": 0,
+      "socketDrops": 0,
+      "subscriber": 0,
+      "subscriberOnly": 0
+    },
+    "tcpdumpNormal": {
+      "auditHits": 0,
+      "both": 10000,
+      "captureMethod": "host-cali-veth-tcpdump",
+      "droppedByKernel": 0,
+      "fourWayShaMatch": true,
+      "job": "v033-td-normal",
+      "neither": 0,
+      "path": "Independent tcpdump (cali*)",
+      "receiverOnly": 0,
+      "runId": "2aef4d6d",
+      "sent": 10000,
+      "sequenceSetSha256": "a658f34417004048e470697bf202006272fd1e2f99bf3b9051a56fbef15a586c",
+      "socketDrops": 0,
+      "subscriberOnly": 0,
+      "udpRcvbufErrors": 0
+    }
+  },
+  "figure": "fig1-2x2-diagnosis",
+  "schemaVersion": 1,
+  "sourceLabel": "v0.3.3-927a307"
+}

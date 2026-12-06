@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="460" viewBox="0 0 960 460" role="img" aria-label="Fig 3: Three-Layer Capture/Transport Evolution and High-Rate Scaling (0.3.3)">
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; fill: #1F2937; }
+    .title { font-size: 16px; font-weight: 700; }
+    .subtitle { font-size: 11.5px; fill: #4B5563; }
+    .panel-title { font-size: 13px; font-weight: 700; }
+    .label { font-size: 10.5px; }
+    .small { font-size: 9.5px; fill: #4B5563; }
+    .val { font-size: 10px; font-weight: 700; }
+    .footer { font-size: 9px; fill: #4B5563; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+  </style>
+  <defs>
+    <pattern id="hatch-orange" width="6" height="6" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <rect width="6" height="6" fill="#E69F00"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.45"/>
+    </pattern>
+    <pattern id="hatch-vermillion" width="6" height="6" patternTransform="rotate(-45 0 0)" patternUnits="userSpaceOnUse">
+      <rect width="6" height="6" fill="#D55E00"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.45"/>
+    </pattern>
+  </defs>
+  <rect x="0" y="0" width="960" height="460" fill="#FFFFFF"/>
+  <text x="24" y="30" class="title">Fig 3. Three-Layer Engineering Evolution (50k PPS) &amp; 0.3.3 Cgroup Scaling to 100k PPS</text>
+  <text x="24" y="48" class="subtitle">From naive AF_PACKET heap churn (~9.5s) to 256 KiB slabs + 10 ms coalescing + v2 packed transport, verified with 3-tier cgroup telemetry.</text>
+  <rect x="24" y="68" width="520" height="348" rx="6" fill="#F9FAFB" stroke="#E5E7EB"/>
+  <text x="38" y="92" class="panel-title">A. 50k PPS Agent CPU Evolution (15s window)</text>
+  <text x="38" y="108" class="small">Grey dashed bars = historical pre-0.3.3 Go CPU milestones; solid bars = frozen 0.3.3 cgroup CPU.</text>
+  <text x="176" y="143" class="small" font-weight="600" text-anchor="end">Naive AF_PACKET</text>
+  <text x="176" y="156" class="small" text-anchor="end">(pre-0.3.2, 1ms/1MiB)</text>
+  <rect x="184" y="134" width="277.6" height="24" fill="#D1D5DB" stroke="#4B5563" stroke-width="1" stroke-dasharray="4,2"/>
+  <text x="467.6" y="150" class="val">9.50s Go</text>
+  <text x="176" y="195" class="small" font-weight="600" text-anchor="end">+ L1 Bump Slab</text>
+  <text x="176" y="208" class="small" text-anchor="end">(256 KiB slab)</text>
+  <rect x="184" y="186" width="144.6" height="24" fill="#D1D5DB" stroke="#4B5563" stroke-width="1" stroke-dasharray="4,2"/>
+  <text x="334.6" y="202" class="val">4.95s Go</text>
+  <text x="176" y="247" class="small" font-weight="600" text-anchor="end">+ L2 10ms Coalesce</text>
+  <text x="176" y="260" class="small" text-anchor="end">&amp; L3 Packed v2 (0.3.2)</text>
+  <rect x="184" y="238" width="99.6" height="24" fill="#D1D5DB" stroke="#4B5563" stroke-width="1" stroke-dasharray="4,2"/>
+  <text x="289.6" y="254" class="val">3.41s Go</text>
+  <text x="176" y="299" class="small" font-weight="600" text-anchor="end">0.3.3 AF_PACKET</text>
+  <text x="176" y="312" class="small" text-anchor="end">(Go / cgroup)</text>
+  <rect x="184" y="290" width="124.7" height="24" fill="#0072B2" stroke="#1F2937" stroke-width="0.8"/>
+  <text x="314.7" y="306" class="val">4.27s cg (4.15s Go)</text>
+  <text x="176" y="351" class="small" font-weight="600" text-anchor="end">0.3.3 dumpcap</text>
+  <text x="176" y="364" class="small" text-anchor="end">(Go + child = cgroup)</text>
+  <rect x="184" y="342" width="228.5" height="24" fill="#D55E00" stroke="#1F2937" stroke-width="0.8"/>
+  <rect x="412.5" y="342" width="47.7" height="24" fill="url(#hatch-orange)" stroke="#1F2937" stroke-width="0.8"/>
+  <text x="466.1" y="358" class="val">9.61s cg</text>
+  <rect x="564" y="68" width="372" height="348" rx="6" fill="#F9FAFB" stroke="#E5E7EB"/>
+  <text x="578" y="92" class="panel-title">B. 0.3.3 Cgroup CPU Scaling (0% Capture Loss)</text>
+  <text x="578" y="108" class="small">Medians + n=3 dots across 50k, 70k, and 100k pps (2 subscribers).</text>
+  <line x1="614" y1="362.0" x2="910" y2="362.0" stroke="#E5E7EB" stroke-width="0.9"/>
+  <text x="608" y="365.0" class="small" text-anchor="end">0s</text>
+  <line x1="614" y1="307.0" x2="910" y2="307.0" stroke="#E5E7EB" stroke-width="0.9"/>
+  <text x="608" y="310.0" class="small" text-anchor="end">4s</text>
+  <line x1="614" y1="252.0" x2="910" y2="252.0" stroke="#E5E7EB" stroke-width="0.9"/>
+  <text x="608" y="255.0" class="small" text-anchor="end">8s</text>
+  <line x1="614" y1="197.0" x2="910" y2="197.0" stroke="#E5E7EB" stroke-width="0.9"/>
+  <text x="608" y="200.0" class="small" text-anchor="end">12s</text>
+  <line x1="614" y1="142.0" x2="910" y2="142.0" stroke="#E5E7EB" stroke-width="0.9"/>
+  <text x="608" y="145.0" class="small" text-anchor="end">16s</text>
+  <line x1="614" y1="362" x2="910" y2="362" stroke="#1F2937" stroke-width="1.2"/>
+  <text x="638.7" y="380" class="label" font-weight="600" text-anchor="middle">50k</text>
+  <text x="737.3" y="380" class="label" font-weight="600" text-anchor="middle">70k</text>
+  <text x="885.3" y="380" class="label" font-weight="600" text-anchor="middle">100k</text>
+  <polyline points="638.7,229.9 737.3,176.4" fill="none" stroke="#D55E00" stroke-width="2.2" stroke-dasharray="6,3"/>
+  <circle cx="638.7" cy="232.2" r="2.6" fill="#D55E00" fill-opacity="0.45"/>
+  <circle cx="638.7" cy="229.9" r="2.6" fill="#D55E00" fill-opacity="0.45"/>
+  <circle cx="638.7" cy="228.1" r="2.6" fill="#D55E00" fill-opacity="0.45"/>
+  <rect x="634.7" y="225.9" width="8" height="8" fill="#D55E00" stroke="#1F2937" stroke-width="1"/>
+  <text x="638.7" y="219.9" class="val" text-anchor="middle">9.61s</text>
+  <circle cx="737.3" cy="174.9" r="2.6" fill="#D55E00" fill-opacity="0.45"/>
+  <circle cx="737.3" cy="179.6" r="2.6" fill="#D55E00" fill-opacity="0.45"/>
+  <circle cx="737.3" cy="176.4" r="2.6" fill="#D55E00" fill-opacity="0.45"/>
+  <rect x="733.3" y="172.4" width="8" height="8" fill="#D55E00" stroke="#1F2937" stroke-width="1"/>
+  <text x="737.3" y="166.4" class="val" text-anchor="middle">13.50s</text>
+  <polyline points="638.7,261.2 737.3,225.9 885.3,176.5" fill="none" stroke="#56B4E9" stroke-width="2.2" stroke-dasharray="3,3"/>
+  <circle cx="638.7" cy="262.5" r="2.6" fill="#56B4E9" fill-opacity="0.45"/>
+  <circle cx="638.7" cy="259.0" r="2.6" fill="#56B4E9" fill-opacity="0.45"/>
+  <circle cx="638.7" cy="261.2" r="2.6" fill="#56B4E9" fill-opacity="0.45"/>
+  <polygon points="638.7,256.2 634.2,265.2 643.2,265.2" fill="#56B4E9" stroke="#1F2937" stroke-width="1"/>
+  <text x="638.7" y="251.2" class="val" text-anchor="middle">7.33s</text>
+  <circle cx="737.3" cy="225.9" r="2.6" fill="#56B4E9" fill-opacity="0.45"/>
+  <circle cx="737.3" cy="226.2" r="2.6" fill="#56B4E9" fill-opacity="0.45"/>
+  <circle cx="737.3" cy="225.6" r="2.6" fill="#56B4E9" fill-opacity="0.45"/>
+  <polygon points="737.3,220.9 732.8,229.9 741.8,229.9" fill="#56B4E9" stroke="#1F2937" stroke-width="1"/>
+  <text x="737.3" y="215.9" class="val" text-anchor="middle">9.90s</text>
+  <circle cx="885.3" cy="178.2" r="2.6" fill="#56B4E9" fill-opacity="0.45"/>
+  <circle cx="885.3" cy="175.6" r="2.6" fill="#56B4E9" fill-opacity="0.45"/>
+  <circle cx="885.3" cy="176.5" r="2.6" fill="#56B4E9" fill-opacity="0.45"/>
+  <polygon points="885.3,171.5 880.8,180.5 889.8,180.5" fill="#56B4E9" stroke="#1F2937" stroke-width="1"/>
+  <text x="885.3" y="166.5" class="val" text-anchor="middle">13.49s</text>
+  <polyline points="638.7,303.3 737.3,287.1 885.3,265.6" fill="none" stroke="#0072B2" stroke-width="2.2"/>
+  <circle cx="638.7" cy="305.4" r="2.6" fill="#0072B2" fill-opacity="0.45"/>
+  <circle cx="638.7" cy="302.1" r="2.6" fill="#0072B2" fill-opacity="0.45"/>
+  <circle cx="638.7" cy="303.3" r="2.6" fill="#0072B2" fill-opacity="0.45"/>
+  <circle cx="638.7" cy="303.3" r="4.5" fill="#0072B2" stroke="#1F2937" stroke-width="1"/>
+  <text x="638.7" y="319.3" class="val" text-anchor="middle">4.27s</text>
+  <circle cx="737.3" cy="288.7" r="2.6" fill="#0072B2" fill-opacity="0.45"/>
+  <circle cx="737.3" cy="286.4" r="2.6" fill="#0072B2" fill-opacity="0.45"/>
+  <circle cx="737.3" cy="287.1" r="2.6" fill="#0072B2" fill-opacity="0.45"/>
+  <circle cx="737.3" cy="287.1" r="4.5" fill="#0072B2" stroke="#1F2937" stroke-width="1"/>
+  <text x="737.3" y="303.1" class="val" text-anchor="middle">5.45s</text>
+  <circle cx="885.3" cy="263.8" r="2.6" fill="#0072B2" fill-opacity="0.45"/>
+  <circle cx="885.3" cy="265.6" r="2.6" fill="#0072B2" fill-opacity="0.45"/>
+  <circle cx="885.3" cy="268.7" r="2.6" fill="#0072B2" fill-opacity="0.45"/>
+  <circle cx="885.3" cy="265.6" r="4.5" fill="#0072B2" stroke="#1F2937" stroke-width="1"/>
+  <text x="885.3" y="281.6" class="val" text-anchor="middle">7.01s</text>
+  <rect x="580" y="392" width="9" height="9" fill="#0072B2" stroke="#1F2937" stroke-width="0.6"/>
+  <text x="593" y="400" class="small">AF_PACKET Agent cgroup</text>
+  <rect x="700" y="392" width="9" height="9" fill="#D55E00" stroke="#1F2937" stroke-width="0.6"/>
+  <text x="713" y="400" class="small">dumpcap Agent cgroup</text>
+  <rect x="820" y="392" width="9" height="9" fill="#56B4E9" stroke="#1F2937" stroke-width="0.6"/>
+  <text x="833" y="400" class="small">Server cgroup (2 subs)</text>
+  <line x1="20" y1="434" x2="940" y2="434" stroke="#E5E7EB" stroke-width="1"/>
+  <text x="20" y="450" class="footer">Source: CapMesh 0.3.3 | v0.3.3-927a307 (public commit) | archive sha256:fcf636f0cf0b | 631 verified files / 0 audit hits | generate_cfp_charts.py</text>
+</svg>

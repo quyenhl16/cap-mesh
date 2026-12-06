@@ -1,0 +1,143 @@
+{
+  "archiveSha256": "fcf636f0cf0b9412311e099d0db1c543826c223735b17c37efb467656bfa032e",
+  "figure": "fig3-three-layer-evolution",
+  "scaling": {
+    "afAgentCgroup": [
+      {
+        "max": 4.3598,
+        "median": 4.2696,
+        "min": 4.1147,
+        "n": 3,
+        "values": [
+          4.1147,
+          4.3598,
+          4.2696
+        ]
+      },
+      {
+        "max": 5.4949,
+        "median": 5.4479,
+        "min": 5.3298,
+        "n": 3,
+        "values": [
+          5.3298,
+          5.4949,
+          5.4479
+        ]
+      },
+      {
+        "max": 7.1404,
+        "median": 7.012,
+        "min": 6.7845,
+        "n": 3,
+        "values": [
+          7.1404,
+          7.012,
+          6.7845
+        ]
+      }
+    ],
+    "afServerCgroup": [
+      {
+        "max": 7.4913,
+        "median": 7.3328,
+        "min": 7.2351,
+        "n": 3,
+        "values": [
+          7.2351,
+          7.4913,
+          7.3328
+        ]
+      },
+      {
+        "max": 9.9219,
+        "median": 9.8962,
+        "min": 9.8734,
+        "n": 3,
+        "values": [
+          9.8962,
+          9.8734,
+          9.9219
+        ]
+      },
+      {
+        "max": 13.5577,
+        "median": 13.4899,
+        "min": 13.3687,
+        "n": 3,
+        "values": [
+          13.3687,
+          13.5577,
+          13.4899
+        ]
+      }
+    ],
+    "dcAgentCgroup": [
+      {
+        "max": 9.7412,
+        "median": 9.6089,
+        "min": 9.4428,
+        "n": 3,
+        "values": [
+          9.4428,
+          9.6089,
+          9.7412
+        ]
+      },
+      {
+        "max": 13.6068,
+        "median": 13.4982,
+        "min": 13.2628,
+        "n": 3,
+        "values": [
+          13.6068,
+          13.2628,
+          13.4982
+        ]
+      },
+      null
+    ],
+    "ratesK": [
+      50,
+      70,
+      100
+    ]
+  },
+  "schemaVersion": 1,
+  "sourceLabel": "v0.3.3-927a307",
+  "stages50k": [
+    {
+      "goCpuSeconds": 9.5,
+      "kind": "historical",
+      "note": "Per-flush 1 MiB alloc churn",
+      "stage": "Naive AF_PACKET\n(pre-0.3.2, 1ms/1MiB)"
+    },
+    {
+      "goCpuSeconds": 4.95,
+      "kind": "historical",
+      "note": "0 allocs/op small-batch flush",
+      "stage": "+ L1 Bump Slab\n(256 KiB slab)"
+    },
+    {
+      "goCpuSeconds": 3.41,
+      "kind": "historical",
+      "note": "v0.3.2-6accc2b median (Go CPU)",
+      "stage": "+ L2 10ms Coalesce\n& L3 Packed v2 (0.3.2)"
+    },
+    {
+      "cgroupCpuSeconds": 4.2696,
+      "goCpuSeconds": 4.15,
+      "kind": "v0.3.3_frozen",
+      "note": "64 MiB ring \u00b7 0% capture loss",
+      "stage": "0.3.3 AF_PACKET\n(Go / cgroup)"
+    },
+    {
+      "cgroupCpuSeconds": 9.6089,
+      "childCpuSeconds": 1.6313,
+      "goCpuSeconds": 7.82,
+      "kind": "v0.3.3_frozen",
+      "note": "Triangle err <= 1.6%",
+      "stage": "0.3.3 dumpcap\n(Go + child = cgroup)"
+    }
+  ]
+}

@@ -1,0 +1,1763 @@
+{
+  "aggregates": {
+    "100k_afpacket": {
+      "agentCgroupCpu": {
+        "max": 7.1404,
+        "median": 7.012,
+        "min": 6.7845,
+        "n": 3,
+        "values": [
+          7.1404,
+          7.012,
+          6.7845
+        ]
+      },
+      "agentGoCpu": {
+        "max": 7.03,
+        "median": 6.9,
+        "min": 6.66,
+        "n": 3,
+        "values": [
+          7.03,
+          6.9,
+          6.66
+        ]
+      },
+      "agentRssAfterMiB": {
+        "max": 46.41,
+        "median": 44.08,
+        "min": 43.27,
+        "n": 3,
+        "values": [
+          44.08,
+          43.27,
+          46.41
+        ]
+      },
+      "allZeroCaptureLoss": true,
+      "latencyP50Ms": {
+        "max": 305.01,
+        "median": 304.96,
+        "min": 304.89,
+        "n": 3,
+        "values": [
+          305.01,
+          304.89,
+          304.96
+        ]
+      },
+      "latencyP99Ms": {
+        "max": 330.06,
+        "median": 329.4,
+        "min": 329.33,
+        "n": 3,
+        "values": [
+          330.06,
+          329.4,
+          329.33
+        ]
+      },
+      "maxRingMiB": {
+        "max": 64.0,
+        "median": 64.0,
+        "min": 64.0,
+        "n": 3,
+        "values": [
+          64.0,
+          64.0,
+          64.0
+        ]
+      },
+      "mode": "afpacket",
+      "netCaptureTransportSoftirqPlusKsoftirqd": {
+        "max": 1.94,
+        "median": 0.83,
+        "min": 0.25,
+        "n": 3,
+        "values": [
+          0.25,
+          0.83,
+          1.94
+        ]
+      },
+      "nodeKsoftirqdOnly": {
+        "max": 1.2,
+        "median": 1.11,
+        "min": 1.04,
+        "n": 3,
+        "values": [
+          1.04,
+          1.11,
+          1.2
+        ]
+      },
+      "nodeSoftirqPlusKsoftirqd": {
+        "max": 38.86,
+        "median": 37.59,
+        "min": 37.41,
+        "n": 3,
+        "values": [
+          37.59,
+          37.41,
+          38.86
+        ]
+      },
+      "rate": 100000,
+      "runIds": [
+        "8cd492ce",
+        "8a7f0fe6",
+        "9ca88ffb"
+      ],
+      "serverCgroupCpu": {
+        "max": 13.5577,
+        "median": 13.4899,
+        "min": 13.3687,
+        "n": 3,
+        "values": [
+          13.3687,
+          13.5577,
+          13.4899
+        ]
+      },
+      "serverRssAfterMiB": {
+        "max": 121.38,
+        "median": 118.45,
+        "min": 107.45,
+        "n": 3,
+        "values": [
+          118.45,
+          121.38,
+          107.45
+        ]
+      },
+      "triangleAbsDiff": {
+        "max": 0.1245,
+        "median": 0.112,
+        "min": 0.1104,
+        "n": 3,
+        "values": [
+          0.1104,
+          0.112,
+          0.1245
+        ]
+      },
+      "triangleRelPctOfGo": {
+        "max": 1.87,
+        "median": 1.623,
+        "min": 1.571,
+        "n": 3,
+        "values": [
+          1.571,
+          1.623,
+          1.87
+        ]
+      }
+    },
+    "100k_off": {
+      "agentCgroupCpu": {
+        "max": 0.1358,
+        "median": 0.1324,
+        "min": 0.1106,
+        "n": 3,
+        "values": [
+          0.1324,
+          0.1106,
+          0.1358
+        ]
+      },
+      "agentGoCpu": {
+        "max": 0.01,
+        "median": 0.01,
+        "min": 0.01,
+        "n": 3,
+        "values": [
+          0.01,
+          0.01,
+          0.01
+        ]
+      },
+      "agentRssAfterMiB": {
+        "max": 43.38,
+        "median": 43.37,
+        "min": 43.01,
+        "n": 3,
+        "values": [
+          43.01,
+          43.37,
+          43.38
+        ]
+      },
+      "allZeroCaptureLoss": true,
+      "mode": "off",
+      "nodeKsoftirqdOnly": {
+        "max": 1.12,
+        "median": 1.08,
+        "min": 0.97,
+        "n": 3,
+        "values": [
+          1.08,
+          1.12,
+          0.97
+        ]
+      },
+      "nodeSoftirqPlusKsoftirqd": {
+        "max": 37.34,
+        "median": 36.92,
+        "min": 36.58,
+        "n": 3,
+        "values": [
+          37.34,
+          36.58,
+          36.92
+        ]
+      },
+      "rate": 100000,
+      "runIds": [
+        "2eee5ef5",
+        "b84172dd",
+        "f2ed63d6"
+      ],
+      "serverCgroupCpu": {
+        "max": 0.1219,
+        "median": 0.1156,
+        "min": 0.108,
+        "n": 3,
+        "values": [
+          0.1156,
+          0.108,
+          0.1219
+        ]
+      },
+      "serverRssAfterMiB": {
+        "max": 121.38,
+        "median": 95.04,
+        "min": 93.07,
+        "n": 3,
+        "values": [
+          93.07,
+          121.38,
+          95.04
+        ]
+      },
+      "triangleAbsDiff": {
+        "max": 0.1258,
+        "median": 0.1224,
+        "min": 0.1006,
+        "n": 3,
+        "values": [
+          0.1224,
+          0.1006,
+          0.1258
+        ]
+      }
+    },
+    "50k_afpacket": {
+      "agentCgroupCpu": {
+        "max": 4.3598,
+        "median": 4.2696,
+        "min": 4.1147,
+        "n": 3,
+        "values": [
+          4.1147,
+          4.3598,
+          4.2696
+        ]
+      },
+      "agentGoCpu": {
+        "max": 4.26,
+        "median": 4.15,
+        "min": 4.01,
+        "n": 3,
+        "values": [
+          4.01,
+          4.26,
+          4.15
+        ]
+      },
+      "agentRssAfterMiB": {
+        "max": 46.53,
+        "median": 46.41,
+        "min": 44.57,
+        "n": 3,
+        "values": [
+          44.57,
+          46.41,
+          46.53
+        ]
+      },
+      "allZeroCaptureLoss": true,
+      "latencyP50Ms": {
+        "max": 304.98,
+        "median": 304.93,
+        "min": 304.89,
+        "n": 3,
+        "values": [
+          304.98,
+          304.89,
+          304.93
+        ]
+      },
+      "latencyP99Ms": {
+        "max": 327.38,
+        "median": 326.8,
+        "min": 326.57,
+        "n": 3,
+        "values": [
+          327.38,
+          326.57,
+          326.8
+        ]
+      },
+      "maxRingMiB": {
+        "max": 64.0,
+        "median": 64.0,
+        "min": 64.0,
+        "n": 3,
+        "values": [
+          64.0,
+          64.0,
+          64.0
+        ]
+      },
+      "mode": "afpacket",
+      "netCaptureTransportSoftirqPlusKsoftirqd": {
+        "max": 2.49,
+        "median": 1.64,
+        "min": -1.28,
+        "n": 3,
+        "values": [
+          1.64,
+          2.49,
+          -1.28
+        ]
+      },
+      "nodeKsoftirqdOnly": {
+        "max": 0.79,
+        "median": 0.76,
+        "min": 0.73,
+        "n": 3,
+        "values": [
+          0.79,
+          0.76,
+          0.73
+        ]
+      },
+      "nodeSoftirqPlusKsoftirqd": {
+        "max": 33.41,
+        "median": 33.37,
+        "min": 32.17,
+        "n": 3,
+        "values": [
+          33.37,
+          33.41,
+          32.17
+        ]
+      },
+      "rate": 50000,
+      "runIds": [
+        "7b7a2c52",
+        "dbfbbadd",
+        "d280a2d6"
+      ],
+      "serverCgroupCpu": {
+        "max": 7.4913,
+        "median": 7.3328,
+        "min": 7.2351,
+        "n": 3,
+        "values": [
+          7.2351,
+          7.4913,
+          7.3328
+        ]
+      },
+      "serverRssAfterMiB": {
+        "max": 86.86,
+        "median": 80.62,
+        "min": 78.94,
+        "n": 3,
+        "values": [
+          78.94,
+          80.62,
+          86.86
+        ]
+      },
+      "triangleAbsDiff": {
+        "max": 0.1196,
+        "median": 0.1047,
+        "min": 0.0998,
+        "n": 3,
+        "values": [
+          0.1047,
+          0.0998,
+          0.1196
+        ]
+      },
+      "triangleRelPctOfGo": {
+        "max": 2.882,
+        "median": 2.611,
+        "min": 2.342,
+        "n": 3,
+        "values": [
+          2.611,
+          2.342,
+          2.882
+        ]
+      }
+    },
+    "50k_dumpcap": {
+      "agentCgroupCpu": {
+        "max": 9.7412,
+        "median": 9.6089,
+        "min": 9.4428,
+        "n": 3,
+        "values": [
+          9.4428,
+          9.6089,
+          9.7412
+        ]
+      },
+      "agentGoCpu": {
+        "max": 7.99,
+        "median": 7.82,
+        "min": 7.75,
+        "n": 3,
+        "values": [
+          7.75,
+          7.82,
+          7.99
+        ]
+      },
+      "agentRssAfterMiB": {
+        "max": 43.13,
+        "median": 39.54,
+        "min": 37.68,
+        "n": 3,
+        "values": [
+          43.13,
+          37.68,
+          39.54
+        ]
+      },
+      "allZeroCaptureLoss": true,
+      "childShareOfCgroupPct": 16.98,
+      "dumpcapChildCpu": {
+        "max": 1.635,
+        "median": 1.6313,
+        "min": 1.5769,
+        "n": 3,
+        "values": [
+          1.5769,
+          1.6313,
+          1.635
+        ]
+      },
+      "latencyP50Ms": {
+        "max": 305.18,
+        "median": 305.12,
+        "min": 305.11,
+        "n": 3,
+        "values": [
+          305.18,
+          305.12,
+          305.11
+        ]
+      },
+      "latencyP99Ms": {
+        "max": 323.6,
+        "median": 323.28,
+        "min": 322.61,
+        "n": 3,
+        "values": [
+          323.28,
+          322.61,
+          323.6
+        ]
+      },
+      "mode": "dumpcap",
+      "netCaptureTransportSoftirqPlusKsoftirqd": {
+        "max": 3.02,
+        "median": 2.0,
+        "min": -0.23,
+        "n": 3,
+        "values": [
+          2.0,
+          3.02,
+          -0.23
+        ]
+      },
+      "nodeKsoftirqdOnly": {
+        "max": 0.8,
+        "median": 0.73,
+        "min": 0.59,
+        "n": 3,
+        "values": [
+          0.73,
+          0.8,
+          0.59
+        ]
+      },
+      "nodeSoftirqPlusKsoftirqd": {
+        "max": 33.94,
+        "median": 33.73,
+        "min": 33.22,
+        "n": 3,
+        "values": [
+          33.73,
+          33.94,
+          33.22
+        ]
+      },
+      "rate": 50000,
+      "runIds": [
+        "81cc3bdb",
+        "64e5ea66",
+        "23b66a56"
+      ],
+      "serverCgroupCpu": {
+        "max": 7.4423,
+        "median": 7.4299,
+        "min": 7.1856,
+        "n": 3,
+        "values": [
+          7.1856,
+          7.4299,
+          7.4423
+        ]
+      },
+      "serverRssAfterMiB": {
+        "max": 87.15,
+        "median": 79.97,
+        "min": 77.75,
+        "n": 3,
+        "values": [
+          79.97,
+          77.75,
+          87.15
+        ]
+      },
+      "triangleAbsDiff": {
+        "max": 0.1576,
+        "median": 0.1163,
+        "min": 0.1159,
+        "n": 3,
+        "values": [
+          0.1159,
+          0.1576,
+          0.1163
+        ]
+      },
+      "triangleRelPctOfCgroup": {
+        "max": 1.64,
+        "median": 1.228,
+        "min": 1.194,
+        "n": 3,
+        "values": [
+          1.228,
+          1.64,
+          1.194
+        ]
+      }
+    },
+    "50k_off": {
+      "agentCgroupCpu": {
+        "max": 0.1703,
+        "median": 0.1265,
+        "min": 0.1064,
+        "n": 3,
+        "values": [
+          0.1265,
+          0.1064,
+          0.1703
+        ]
+      },
+      "agentGoCpu": {
+        "max": 0.03,
+        "median": 0.01,
+        "min": 0.01,
+        "n": 3,
+        "values": [
+          0.03,
+          0.01,
+          0.01
+        ]
+      },
+      "agentRssAfterMiB": {
+        "max": 46.48,
+        "median": 46.43,
+        "min": 28.58,
+        "n": 3,
+        "values": [
+          28.58,
+          46.43,
+          46.48
+        ]
+      },
+      "allZeroCaptureLoss": true,
+      "mode": "off",
+      "nodeKsoftirqdOnly": {
+        "max": 0.91,
+        "median": 0.79,
+        "min": 0.69,
+        "n": 3,
+        "values": [
+          0.69,
+          0.79,
+          0.91
+        ]
+      },
+      "nodeSoftirqPlusKsoftirqd": {
+        "max": 33.45,
+        "median": 31.73,
+        "min": 30.92,
+        "n": 3,
+        "values": [
+          31.73,
+          30.92,
+          33.45
+        ]
+      },
+      "rate": 50000,
+      "runIds": [
+        "f784b78f",
+        "2b9f528f",
+        "ace321ed"
+      ],
+      "serverCgroupCpu": {
+        "max": 0.1209,
+        "median": 0.1143,
+        "min": 0.1024,
+        "n": 3,
+        "values": [
+          0.1143,
+          0.1024,
+          0.1209
+        ]
+      },
+      "serverRssAfterMiB": {
+        "max": 80.62,
+        "median": 57.49,
+        "min": 32.14,
+        "n": 3,
+        "values": [
+          32.14,
+          80.62,
+          57.49
+        ]
+      },
+      "triangleAbsDiff": {
+        "max": 0.1603,
+        "median": 0.0965,
+        "min": 0.0964,
+        "n": 3,
+        "values": [
+          0.0965,
+          0.0964,
+          0.1603
+        ]
+      }
+    },
+    "70k_afpacket": {
+      "agentCgroupCpu": {
+        "max": 5.4949,
+        "median": 5.4479,
+        "min": 5.3298,
+        "n": 3,
+        "values": [
+          5.3298,
+          5.4949,
+          5.4479
+        ]
+      },
+      "agentGoCpu": {
+        "max": 5.39,
+        "median": 5.33,
+        "min": 5.21,
+        "n": 3,
+        "values": [
+          5.21,
+          5.39,
+          5.33
+        ]
+      },
+      "agentRssAfterMiB": {
+        "max": 44.8,
+        "median": 43.41,
+        "min": 42.98,
+        "n": 3,
+        "values": [
+          43.41,
+          42.98,
+          44.8
+        ]
+      },
+      "allZeroCaptureLoss": true,
+      "latencyP50Ms": {
+        "max": 305.0,
+        "median": 304.96,
+        "min": 304.95,
+        "n": 3,
+        "values": [
+          304.96,
+          305.0,
+          304.95
+        ]
+      },
+      "latencyP99Ms": {
+        "max": 327.15,
+        "median": 327.14,
+        "min": 326.49,
+        "n": 3,
+        "values": [
+          327.15,
+          326.49,
+          327.14
+        ]
+      },
+      "maxRingMiB": {
+        "max": 64.0,
+        "median": 64.0,
+        "min": 64.0,
+        "n": 3,
+        "values": [
+          64.0,
+          64.0,
+          64.0
+        ]
+      },
+      "mode": "afpacket",
+      "netCaptureTransportSoftirqPlusKsoftirqd": {
+        "max": 1.37,
+        "median": 0.56,
+        "min": 0.06,
+        "n": 3,
+        "values": [
+          0.56,
+          0.06,
+          1.37
+        ]
+      },
+      "nodeKsoftirqdOnly": {
+        "max": 0.91,
+        "median": 0.9,
+        "min": 0.84,
+        "n": 3,
+        "values": [
+          0.84,
+          0.9,
+          0.91
+        ]
+      },
+      "nodeSoftirqPlusKsoftirqd": {
+        "max": 35.26,
+        "median": 35.18,
+        "min": 34.96,
+        "n": 3,
+        "values": [
+          35.26,
+          34.96,
+          35.18
+        ]
+      },
+      "rate": 70000,
+      "runIds": [
+        "3525d15e",
+        "a14885d2",
+        "8f8f2203"
+      ],
+      "serverCgroupCpu": {
+        "max": 9.9219,
+        "median": 9.8962,
+        "min": 9.8734,
+        "n": 3,
+        "values": [
+          9.8962,
+          9.8734,
+          9.9219
+        ]
+      },
+      "serverRssAfterMiB": {
+        "max": 103.08,
+        "median": 99.31,
+        "min": 96.92,
+        "n": 3,
+        "values": [
+          99.31,
+          103.08,
+          96.92
+        ]
+      },
+      "triangleAbsDiff": {
+        "max": 0.1198,
+        "median": 0.1179,
+        "min": 0.1049,
+        "n": 3,
+        "values": [
+          0.1198,
+          0.1049,
+          0.1179
+        ]
+      },
+      "triangleRelPctOfGo": {
+        "max": 2.299,
+        "median": 2.212,
+        "min": 1.947,
+        "n": 3,
+        "values": [
+          2.299,
+          1.947,
+          2.212
+        ]
+      }
+    },
+    "70k_dumpcap": {
+      "agentCgroupCpu": {
+        "max": 13.6068,
+        "median": 13.4982,
+        "min": 13.2628,
+        "n": 3,
+        "values": [
+          13.6068,
+          13.2628,
+          13.4982
+        ]
+      },
+      "agentGoCpu": {
+        "max": 11.23,
+        "median": 11.17,
+        "min": 10.9,
+        "n": 3,
+        "values": [
+          11.23,
+          10.9,
+          11.17
+        ]
+      },
+      "agentRssAfterMiB": {
+        "max": 47.57,
+        "median": 44.34,
+        "min": 42.98,
+        "n": 3,
+        "values": [
+          47.57,
+          44.34,
+          42.98
+        ]
+      },
+      "allZeroCaptureLoss": true,
+      "childShareOfCgroupPct": 16.69,
+      "dumpcapChildCpu": {
+        "max": 2.2704,
+        "median": 2.2534,
+        "min": 2.2173,
+        "n": 3,
+        "values": [
+          2.2704,
+          2.2534,
+          2.2173
+        ]
+      },
+      "latencyP50Ms": {
+        "max": 303.9,
+        "median": 303.9,
+        "min": 303.83,
+        "n": 3,
+        "values": [
+          303.83,
+          303.9,
+          303.9
+        ]
+      },
+      "latencyP99Ms": {
+        "max": 323.68,
+        "median": 323.62,
+        "min": 323.5,
+        "n": 3,
+        "values": [
+          323.62,
+          323.68,
+          323.5
+        ]
+      },
+      "mode": "dumpcap",
+      "netCaptureTransportSoftirqPlusKsoftirqd": {
+        "max": 1.55,
+        "median": 0.87,
+        "min": 0.58,
+        "n": 3,
+        "values": [
+          0.87,
+          0.58,
+          1.55
+        ]
+      },
+      "nodeKsoftirqdOnly": {
+        "max": 0.96,
+        "median": 0.87,
+        "min": 0.8,
+        "n": 3,
+        "values": [
+          0.96,
+          0.87,
+          0.8
+        ]
+      },
+      "nodeSoftirqPlusKsoftirqd": {
+        "max": 35.57,
+        "median": 35.48,
+        "min": 35.36,
+        "n": 3,
+        "values": [
+          35.57,
+          35.48,
+          35.36
+        ]
+      },
+      "rate": 70000,
+      "runIds": [
+        "f328e34f",
+        "b081b269",
+        "fa203b40"
+      ],
+      "serverCgroupCpu": {
+        "max": 10.1853,
+        "median": 10.1309,
+        "min": 9.9652,
+        "n": 3,
+        "values": [
+          9.9652,
+          10.1853,
+          10.1309
+        ]
+      },
+      "serverRssAfterMiB": {
+        "max": 98.82,
+        "median": 93.05,
+        "min": 92.09,
+        "n": 3,
+        "values": [
+          98.82,
+          92.09,
+          93.05
+        ]
+      },
+      "triangleAbsDiff": {
+        "max": 0.1109,
+        "median": 0.1094,
+        "min": 0.1064,
+        "n": 3,
+        "values": [
+          0.1064,
+          0.1094,
+          0.1109
+        ]
+      },
+      "triangleRelPctOfCgroup": {
+        "max": 0.825,
+        "median": 0.822,
+        "min": 0.782,
+        "n": 3,
+        "values": [
+          0.782,
+          0.825,
+          0.822
+        ]
+      }
+    },
+    "70k_off": {
+      "agentCgroupCpu": {
+        "max": 0.1567,
+        "median": 0.1257,
+        "min": 0.1234,
+        "n": 3,
+        "values": [
+          0.1234,
+          0.1257,
+          0.1567
+        ]
+      },
+      "agentGoCpu": {
+        "max": 0.04,
+        "median": 0.03,
+        "min": 0.01,
+        "n": 3,
+        "values": [
+          0.03,
+          0.01,
+          0.04
+        ]
+      },
+      "agentRssAfterMiB": {
+        "max": 42.99,
+        "median": 42.98,
+        "min": 39.57,
+        "n": 3,
+        "values": [
+          39.57,
+          42.99,
+          42.98
+        ]
+      },
+      "allZeroCaptureLoss": true,
+      "mode": "off",
+      "nodeKsoftirqdOnly": {
+        "max": 0.97,
+        "median": 0.87,
+        "min": 0.86,
+        "n": 3,
+        "values": [
+          0.97,
+          0.86,
+          0.87
+        ]
+      },
+      "nodeSoftirqPlusKsoftirqd": {
+        "max": 34.9,
+        "median": 34.7,
+        "min": 33.81,
+        "n": 3,
+        "values": [
+          34.7,
+          34.9,
+          33.81
+        ]
+      },
+      "rate": 70000,
+      "runIds": [
+        "56371d01",
+        "c93c7207",
+        "6565151e"
+      ],
+      "serverCgroupCpu": {
+        "max": 0.1074,
+        "median": 0.1049,
+        "min": 0.1028,
+        "n": 3,
+        "values": [
+          0.1074,
+          0.1028,
+          0.1049
+        ]
+      },
+      "serverRssAfterMiB": {
+        "max": 87.15,
+        "median": 84.46,
+        "min": 84.45,
+        "n": 3,
+        "values": [
+          87.15,
+          84.45,
+          84.46
+        ]
+      },
+      "triangleAbsDiff": {
+        "max": 0.1167,
+        "median": 0.1157,
+        "min": 0.0934,
+        "n": 3,
+        "values": [
+          0.0934,
+          0.1157,
+          0.1167
+        ]
+      }
+    }
+  },
+  "archiveSha256": "fcf636f0cf0b9412311e099d0db1c543826c223735b17c37efb467656bfa032e",
+  "comparisons": {
+    "50k": {
+      "afVsDumpcapCgroupCpuReductionPct": 55.57,
+      "afVsDumpcapGoCpuReductionPct": 46.93,
+      "dumpcapChildShareOfCgroupPct": 16.98,
+      "dumpcapOverAfCgroupCpuRatio": 2.25,
+      "dumpcapOverAfGoCpuRatio": 1.88
+    },
+    "70k": {
+      "afVsDumpcapCgroupCpuReductionPct": 59.64,
+      "afVsDumpcapGoCpuReductionPct": 52.28,
+      "dumpcapChildShareOfCgroupPct": 16.69,
+      "dumpcapOverAfCgroupCpuRatio": 2.48,
+      "dumpcapOverAfGoCpuRatio": 2.1
+    }
+  },
+  "figure": "fig2-backend-3tier-cpu",
+  "probeOverheadMaxMs": {
+    "agent": 23.5,
+    "server": 22.97
+  },
+  "rows": [
+    {
+      "agentCgroupCpu": 0.1265,
+      "agentGoCpu": 0.03,
+      "agentRssAfterMiB": 28.58,
+      "block": 1,
+      "dumpcapChildCpu": null,
+      "job": "v033-hl-50k-b1-off",
+      "latencyP50Ms": null,
+      "latencyP99Ms": null,
+      "maxRingMiB": null,
+      "mode": "off",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 0.69,
+      "nodeSoftirqOnly": 31.04,
+      "nodeSoftirqPlusKsoftirqd": 31.73,
+      "nodeSystemCpu": 153.25,
+      "packetsSent": 750000,
+      "rate": 50000,
+      "runId": "f784b78f",
+      "serverCgroupCpu": 0.1143,
+      "serverGoCpu": 0.02,
+      "serverRssAfterMiB": 32.14,
+      "triangleAbsDiff": 0.0965,
+      "triangleRelPctOfCgroup": 321.713,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 4.1147,
+      "agentGoCpu": 4.01,
+      "agentRssAfterMiB": 44.57,
+      "block": 1,
+      "dumpcapChildCpu": null,
+      "job": "v033-hl-50k-b1-af",
+      "latencyP50Ms": 304.98,
+      "latencyP99Ms": 327.38,
+      "maxRingMiB": 64.0,
+      "mode": "afpacket",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 0.79,
+      "nodeSoftirqOnly": 32.58,
+      "nodeSoftirqPlusKsoftirqd": 33.37,
+      "nodeSystemCpu": 192.12,
+      "packetsSent": 750000,
+      "rate": 50000,
+      "runId": "7b7a2c52",
+      "serverCgroupCpu": 7.2351,
+      "serverGoCpu": 7.14,
+      "serverRssAfterMiB": 78.94,
+      "triangleAbsDiff": 0.1047,
+      "triangleRelPctOfCgroup": 2.611,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 9.4428,
+      "agentGoCpu": 7.75,
+      "agentRssAfterMiB": 43.13,
+      "block": 1,
+      "dumpcapChildCpu": 1.5769,
+      "job": "v033-hl-50k-b1-dc",
+      "latencyP50Ms": 305.18,
+      "latencyP99Ms": 323.28,
+      "maxRingMiB": null,
+      "mode": "dumpcap",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 0.73,
+      "nodeSoftirqOnly": 33.0,
+      "nodeSoftirqPlusKsoftirqd": 33.73,
+      "nodeSystemCpu": 304.47,
+      "packetsSent": 750000,
+      "rate": 50000,
+      "runId": "81cc3bdb",
+      "serverCgroupCpu": 7.1856,
+      "serverGoCpu": 7.1,
+      "serverRssAfterMiB": 79.97,
+      "triangleAbsDiff": 0.1159,
+      "triangleRelPctOfCgroup": 1.228,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 9.6089,
+      "agentGoCpu": 7.82,
+      "agentRssAfterMiB": 37.68,
+      "block": 2,
+      "dumpcapChildCpu": 1.6313,
+      "job": "v033-hl-50k-b2-dc",
+      "latencyP50Ms": 305.12,
+      "latencyP99Ms": 322.61,
+      "maxRingMiB": null,
+      "mode": "dumpcap",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 0.8,
+      "nodeSoftirqOnly": 33.14,
+      "nodeSoftirqPlusKsoftirqd": 33.94,
+      "nodeSystemCpu": 218.91,
+      "packetsSent": 750000,
+      "rate": 50000,
+      "runId": "64e5ea66",
+      "serverCgroupCpu": 7.4299,
+      "serverGoCpu": 7.35,
+      "serverRssAfterMiB": 77.75,
+      "triangleAbsDiff": 0.1576,
+      "triangleRelPctOfCgroup": 1.64,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 4.3598,
+      "agentGoCpu": 4.26,
+      "agentRssAfterMiB": 46.41,
+      "block": 2,
+      "dumpcapChildCpu": null,
+      "job": "v033-hl-50k-b2-af",
+      "latencyP50Ms": 304.89,
+      "latencyP99Ms": 326.57,
+      "maxRingMiB": 64.0,
+      "mode": "afpacket",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 0.76,
+      "nodeSoftirqOnly": 32.65,
+      "nodeSoftirqPlusKsoftirqd": 33.41,
+      "nodeSystemCpu": 189.65,
+      "packetsSent": 750000,
+      "rate": 50000,
+      "runId": "dbfbbadd",
+      "serverCgroupCpu": 7.4913,
+      "serverGoCpu": 7.38,
+      "serverRssAfterMiB": 80.62,
+      "triangleAbsDiff": 0.0998,
+      "triangleRelPctOfCgroup": 2.342,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 0.1064,
+      "agentGoCpu": 0.01,
+      "agentRssAfterMiB": 46.43,
+      "block": 2,
+      "dumpcapChildCpu": null,
+      "job": "v033-hl-50k-b2-off",
+      "latencyP50Ms": null,
+      "latencyP99Ms": null,
+      "maxRingMiB": null,
+      "mode": "off",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 0.79,
+      "nodeSoftirqOnly": 30.13,
+      "nodeSoftirqPlusKsoftirqd": 30.92,
+      "nodeSystemCpu": 154.38,
+      "packetsSent": 750000,
+      "rate": 50000,
+      "runId": "2b9f528f",
+      "serverCgroupCpu": 0.1024,
+      "serverGoCpu": 0.01,
+      "serverRssAfterMiB": 80.62,
+      "triangleAbsDiff": 0.0964,
+      "triangleRelPctOfCgroup": 963.656,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 0.1703,
+      "agentGoCpu": 0.01,
+      "agentRssAfterMiB": 46.48,
+      "block": 3,
+      "dumpcapChildCpu": null,
+      "job": "v033-hl-50k-b3-off",
+      "latencyP50Ms": null,
+      "latencyP99Ms": null,
+      "maxRingMiB": null,
+      "mode": "off",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 0.91,
+      "nodeSoftirqOnly": 32.54,
+      "nodeSoftirqPlusKsoftirqd": 33.45,
+      "nodeSystemCpu": 231.54,
+      "packetsSent": 750000,
+      "rate": 50000,
+      "runId": "ace321ed",
+      "serverCgroupCpu": 0.1209,
+      "serverGoCpu": 0.03,
+      "serverRssAfterMiB": 57.49,
+      "triangleAbsDiff": 0.1603,
+      "triangleRelPctOfCgroup": 1603.067,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 4.2696,
+      "agentGoCpu": 4.15,
+      "agentRssAfterMiB": 46.53,
+      "block": 3,
+      "dumpcapChildCpu": null,
+      "job": "v033-hl-50k-b3-af",
+      "latencyP50Ms": 304.93,
+      "latencyP99Ms": 326.8,
+      "maxRingMiB": 64.0,
+      "mode": "afpacket",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 0.73,
+      "nodeSoftirqOnly": 31.44,
+      "nodeSoftirqPlusKsoftirqd": 32.17,
+      "nodeSystemCpu": 206.51,
+      "packetsSent": 750000,
+      "rate": 50000,
+      "runId": "d280a2d6",
+      "serverCgroupCpu": 7.3328,
+      "serverGoCpu": 7.24,
+      "serverRssAfterMiB": 86.86,
+      "triangleAbsDiff": 0.1196,
+      "triangleRelPctOfCgroup": 2.882,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 9.7412,
+      "agentGoCpu": 7.99,
+      "agentRssAfterMiB": 39.54,
+      "block": 3,
+      "dumpcapChildCpu": 1.635,
+      "job": "v033-hl-50k-b3-dc",
+      "latencyP50Ms": 305.11,
+      "latencyP99Ms": 323.6,
+      "maxRingMiB": null,
+      "mode": "dumpcap",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 0.59,
+      "nodeSoftirqOnly": 32.63,
+      "nodeSoftirqPlusKsoftirqd": 33.22,
+      "nodeSystemCpu": 179.44,
+      "packetsSent": 750000,
+      "rate": 50000,
+      "runId": "23b66a56",
+      "serverCgroupCpu": 7.4423,
+      "serverGoCpu": 7.35,
+      "serverRssAfterMiB": 87.15,
+      "triangleAbsDiff": 0.1163,
+      "triangleRelPctOfCgroup": 1.194,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 0.1234,
+      "agentGoCpu": 0.03,
+      "agentRssAfterMiB": 39.57,
+      "block": 1,
+      "dumpcapChildCpu": null,
+      "job": "v033-hl-70k-b1-off",
+      "latencyP50Ms": null,
+      "latencyP99Ms": null,
+      "maxRingMiB": null,
+      "mode": "off",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 0.97,
+      "nodeSoftirqOnly": 33.73,
+      "nodeSoftirqPlusKsoftirqd": 34.7,
+      "nodeSystemCpu": 234.82,
+      "packetsSent": 1050000,
+      "rate": 70000,
+      "runId": "56371d01",
+      "serverCgroupCpu": 0.1074,
+      "serverGoCpu": 0.01,
+      "serverRssAfterMiB": 87.15,
+      "triangleAbsDiff": 0.0934,
+      "triangleRelPctOfCgroup": 311.287,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 5.3298,
+      "agentGoCpu": 5.21,
+      "agentRssAfterMiB": 43.41,
+      "block": 1,
+      "dumpcapChildCpu": null,
+      "job": "v033-hl-70k-b1-af",
+      "latencyP50Ms": 304.96,
+      "latencyP99Ms": 327.15,
+      "maxRingMiB": 64.0,
+      "mode": "afpacket",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 0.84,
+      "nodeSoftirqOnly": 34.42,
+      "nodeSoftirqPlusKsoftirqd": 35.26,
+      "nodeSystemCpu": 180.36,
+      "packetsSent": 1050000,
+      "rate": 70000,
+      "runId": "3525d15e",
+      "serverCgroupCpu": 9.8962,
+      "serverGoCpu": 9.81,
+      "serverRssAfterMiB": 99.31,
+      "triangleAbsDiff": 0.1198,
+      "triangleRelPctOfCgroup": 2.299,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 13.6068,
+      "agentGoCpu": 11.23,
+      "agentRssAfterMiB": 47.57,
+      "block": 1,
+      "dumpcapChildCpu": 2.2704,
+      "job": "v033-hl-70k-b1-dc",
+      "latencyP50Ms": 303.83,
+      "latencyP99Ms": 323.62,
+      "maxRingMiB": null,
+      "mode": "dumpcap",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 0.96,
+      "nodeSoftirqOnly": 34.61,
+      "nodeSoftirqPlusKsoftirqd": 35.57,
+      "nodeSystemCpu": 232.0,
+      "packetsSent": 1050000,
+      "rate": 70000,
+      "runId": "f328e34f",
+      "serverCgroupCpu": 9.9652,
+      "serverGoCpu": 9.87,
+      "serverRssAfterMiB": 98.82,
+      "triangleAbsDiff": 0.1064,
+      "triangleRelPctOfCgroup": 0.782,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 13.2628,
+      "agentGoCpu": 10.9,
+      "agentRssAfterMiB": 44.34,
+      "block": 2,
+      "dumpcapChildCpu": 2.2534,
+      "job": "v033-hl-70k-b2-dc",
+      "latencyP50Ms": 303.9,
+      "latencyP99Ms": 323.68,
+      "maxRingMiB": null,
+      "mode": "dumpcap",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 0.87,
+      "nodeSoftirqOnly": 34.61,
+      "nodeSoftirqPlusKsoftirqd": 35.48,
+      "nodeSystemCpu": 164.36,
+      "packetsSent": 1050000,
+      "rate": 70000,
+      "runId": "b081b269",
+      "serverCgroupCpu": 10.1853,
+      "serverGoCpu": 10.1,
+      "serverRssAfterMiB": 92.09,
+      "triangleAbsDiff": 0.1094,
+      "triangleRelPctOfCgroup": 0.825,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 5.4949,
+      "agentGoCpu": 5.39,
+      "agentRssAfterMiB": 42.98,
+      "block": 2,
+      "dumpcapChildCpu": null,
+      "job": "v033-hl-70k-b2-af",
+      "latencyP50Ms": 305.0,
+      "latencyP99Ms": 326.49,
+      "maxRingMiB": 64.0,
+      "mode": "afpacket",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 0.9,
+      "nodeSoftirqOnly": 34.06,
+      "nodeSoftirqPlusKsoftirqd": 34.96,
+      "nodeSystemCpu": 187.82,
+      "packetsSent": 1050000,
+      "rate": 70000,
+      "runId": "a14885d2",
+      "serverCgroupCpu": 9.8734,
+      "serverGoCpu": 9.79,
+      "serverRssAfterMiB": 103.08,
+      "triangleAbsDiff": 0.1049,
+      "triangleRelPctOfCgroup": 1.947,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 0.1257,
+      "agentGoCpu": 0.01,
+      "agentRssAfterMiB": 42.99,
+      "block": 2,
+      "dumpcapChildCpu": null,
+      "job": "v033-hl-70k-b2-off",
+      "latencyP50Ms": null,
+      "latencyP99Ms": null,
+      "maxRingMiB": null,
+      "mode": "off",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 0.86,
+      "nodeSoftirqOnly": 34.04,
+      "nodeSoftirqPlusKsoftirqd": 34.9,
+      "nodeSystemCpu": 300.94,
+      "packetsSent": 1050000,
+      "rate": 70000,
+      "runId": "c93c7207",
+      "serverCgroupCpu": 0.1028,
+      "serverGoCpu": 0.03,
+      "serverRssAfterMiB": 84.45,
+      "triangleAbsDiff": 0.1157,
+      "triangleRelPctOfCgroup": 1157.293,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 0.1567,
+      "agentGoCpu": 0.04,
+      "agentRssAfterMiB": 42.98,
+      "block": 3,
+      "dumpcapChildCpu": null,
+      "job": "v033-hl-70k-b3-off",
+      "latencyP50Ms": null,
+      "latencyP99Ms": null,
+      "maxRingMiB": null,
+      "mode": "off",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 0.87,
+      "nodeSoftirqOnly": 32.94,
+      "nodeSoftirqPlusKsoftirqd": 33.81,
+      "nodeSystemCpu": 242.58,
+      "packetsSent": 1050000,
+      "rate": 70000,
+      "runId": "6565151e",
+      "serverCgroupCpu": 0.1049,
+      "serverGoCpu": 0.01,
+      "serverRssAfterMiB": 84.46,
+      "triangleAbsDiff": 0.1167,
+      "triangleRelPctOfCgroup": 291.664,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 5.4479,
+      "agentGoCpu": 5.33,
+      "agentRssAfterMiB": 44.8,
+      "block": 3,
+      "dumpcapChildCpu": null,
+      "job": "v033-hl-70k-b3-af",
+      "latencyP50Ms": 304.95,
+      "latencyP99Ms": 327.14,
+      "maxRingMiB": 64.0,
+      "mode": "afpacket",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 0.91,
+      "nodeSoftirqOnly": 34.27,
+      "nodeSoftirqPlusKsoftirqd": 35.18,
+      "nodeSystemCpu": 184.9,
+      "packetsSent": 1050000,
+      "rate": 70000,
+      "runId": "8f8f2203",
+      "serverCgroupCpu": 9.9219,
+      "serverGoCpu": 9.84,
+      "serverRssAfterMiB": 96.92,
+      "triangleAbsDiff": 0.1179,
+      "triangleRelPctOfCgroup": 2.212,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 13.4982,
+      "agentGoCpu": 11.17,
+      "agentRssAfterMiB": 42.98,
+      "block": 3,
+      "dumpcapChildCpu": 2.2173,
+      "job": "v033-hl-70k-b3-dc",
+      "latencyP50Ms": 303.9,
+      "latencyP99Ms": 323.5,
+      "maxRingMiB": null,
+      "mode": "dumpcap",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 0.8,
+      "nodeSoftirqOnly": 34.56,
+      "nodeSoftirqPlusKsoftirqd": 35.36,
+      "nodeSystemCpu": 203.77,
+      "packetsSent": 1050000,
+      "rate": 70000,
+      "runId": "fa203b40",
+      "serverCgroupCpu": 10.1309,
+      "serverGoCpu": 10.04,
+      "serverRssAfterMiB": 93.05,
+      "triangleAbsDiff": 0.1109,
+      "triangleRelPctOfCgroup": 0.822,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 0.1324,
+      "agentGoCpu": 0.01,
+      "agentRssAfterMiB": 43.01,
+      "block": 1,
+      "dumpcapChildCpu": null,
+      "job": "v033-hl-100k-b1-off",
+      "latencyP50Ms": null,
+      "latencyP99Ms": null,
+      "maxRingMiB": null,
+      "mode": "off",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 1.08,
+      "nodeSoftirqOnly": 36.26,
+      "nodeSoftirqPlusKsoftirqd": 37.34,
+      "nodeSystemCpu": 172.39,
+      "packetsSent": 1500000,
+      "rate": 100000,
+      "runId": "2eee5ef5",
+      "serverCgroupCpu": 0.1156,
+      "serverGoCpu": 0.01,
+      "serverRssAfterMiB": 93.07,
+      "triangleAbsDiff": 0.1224,
+      "triangleRelPctOfCgroup": 1223.507,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 7.1404,
+      "agentGoCpu": 7.03,
+      "agentRssAfterMiB": 44.08,
+      "block": 1,
+      "dumpcapChildCpu": null,
+      "job": "v033-hl-100k-b1-af",
+      "latencyP50Ms": 305.01,
+      "latencyP99Ms": 330.06,
+      "maxRingMiB": 64.0,
+      "mode": "afpacket",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 1.04,
+      "nodeSoftirqOnly": 36.55,
+      "nodeSoftirqPlusKsoftirqd": 37.59,
+      "nodeSystemCpu": 161.03,
+      "packetsSent": 1500000,
+      "rate": 100000,
+      "runId": "8cd492ce",
+      "serverCgroupCpu": 13.3687,
+      "serverGoCpu": 13.27,
+      "serverRssAfterMiB": 118.45,
+      "triangleAbsDiff": 0.1104,
+      "triangleRelPctOfCgroup": 1.571,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 7.012,
+      "agentGoCpu": 6.9,
+      "agentRssAfterMiB": 43.27,
+      "block": 2,
+      "dumpcapChildCpu": null,
+      "job": "v033-hl-100k-b2-af",
+      "latencyP50Ms": 304.89,
+      "latencyP99Ms": 329.4,
+      "maxRingMiB": 64.0,
+      "mode": "afpacket",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 1.11,
+      "nodeSoftirqOnly": 36.3,
+      "nodeSoftirqPlusKsoftirqd": 37.41,
+      "nodeSystemCpu": 204.08,
+      "packetsSent": 1500000,
+      "rate": 100000,
+      "runId": "8a7f0fe6",
+      "serverCgroupCpu": 13.5577,
+      "serverGoCpu": 13.46,
+      "serverRssAfterMiB": 121.38,
+      "triangleAbsDiff": 0.112,
+      "triangleRelPctOfCgroup": 1.623,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 0.1106,
+      "agentGoCpu": 0.01,
+      "agentRssAfterMiB": 43.37,
+      "block": 2,
+      "dumpcapChildCpu": null,
+      "job": "v033-hl-100k-b2-off",
+      "latencyP50Ms": null,
+      "latencyP99Ms": null,
+      "maxRingMiB": null,
+      "mode": "off",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 1.12,
+      "nodeSoftirqOnly": 35.46,
+      "nodeSoftirqPlusKsoftirqd": 36.58,
+      "nodeSystemCpu": 161.83,
+      "packetsSent": 1500000,
+      "rate": 100000,
+      "runId": "b84172dd",
+      "serverCgroupCpu": 0.108,
+      "serverGoCpu": 0.02,
+      "serverRssAfterMiB": 121.38,
+      "triangleAbsDiff": 0.1006,
+      "triangleRelPctOfCgroup": 1006.185,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 0.1358,
+      "agentGoCpu": 0.01,
+      "agentRssAfterMiB": 43.38,
+      "block": 3,
+      "dumpcapChildCpu": null,
+      "job": "v033-hl-100k-b3-off",
+      "latencyP50Ms": null,
+      "latencyP99Ms": null,
+      "maxRingMiB": null,
+      "mode": "off",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 0.97,
+      "nodeSoftirqOnly": 35.95,
+      "nodeSoftirqPlusKsoftirqd": 36.92,
+      "nodeSystemCpu": 179.96,
+      "packetsSent": 1500000,
+      "rate": 100000,
+      "runId": "f2ed63d6",
+      "serverCgroupCpu": 0.1219,
+      "serverGoCpu": 0.03,
+      "serverRssAfterMiB": 95.04,
+      "triangleAbsDiff": 0.1258,
+      "triangleRelPctOfCgroup": 1258.043,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    },
+    {
+      "agentCgroupCpu": 6.7845,
+      "agentGoCpu": 6.66,
+      "agentRssAfterMiB": 46.41,
+      "block": 3,
+      "dumpcapChildCpu": null,
+      "job": "v033-hl-100k-b3-af",
+      "latencyP50Ms": 304.96,
+      "latencyP99Ms": 329.33,
+      "maxRingMiB": 64.0,
+      "mode": "afpacket",
+      "nodeIsLowerBound": false,
+      "nodeKsoftirqdOnly": 1.2,
+      "nodeSoftirqOnly": 37.66,
+      "nodeSoftirqPlusKsoftirqd": 38.86,
+      "nodeSystemCpu": 242.85,
+      "packetsSent": 1500000,
+      "rate": 100000,
+      "runId": "9ca88ffb",
+      "serverCgroupCpu": 13.4899,
+      "serverGoCpu": 13.39,
+      "serverRssAfterMiB": 107.45,
+      "triangleAbsDiff": 0.1245,
+      "triangleRelPctOfCgroup": 1.87,
+      "triangleStatus": "PASS",
+      "worstReceiverOnly": 0,
+      "worstSubscriberLossPercent": 0
+    }
+  ],
+  "schemaVersion": 1,
+  "sourceLabel": "v0.3.3-927a307"
+}

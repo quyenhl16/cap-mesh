@@ -1,0 +1,28 @@
+{
+  "archiveFile": "capmesh-v0.3.3-cfp-evidence-2026-12-06.tar.gz",
+  "archiveSha256": "fcf636f0cf0b9412311e099d0db1c543826c223735b17c37efb467656bfa032e",
+  "figures": {
+    "fig1-2x2-diagnosis": {
+      "data": "fig1-2x2-diagnosis.data.json",
+      "dataSha256": "631858852d927793fd3236759788ef3e44b74779f6fe299ee53534638a59f3e6",
+      "svg": "fig1-2x2-diagnosis.svg",
+      "svgSha256": "1217a69d9ee2244eafe99b3939f85dde5a0e48eca9d78cee40f41f971368e849"
+    },
+    "fig2-backend-3tier-cpu": {
+      "data": "fig2-backend-3tier-cpu.data.json",
+      "dataSha256": "c29f79924c42fad10cf88094e4559da49650035129a46480b35a2353a7a8dc7a",
+      "svg": "fig2-backend-3tier-cpu.svg",
+      "svgSha256": "2fab7b3967dc5fafb5413abf1e560736ac1d5e663937278e8145e3087a4eb215"
+    },
+    "fig3-three-layer-evolution": {
+      "data": "fig3-three-layer-evolution.data.json",
+      "dataSha256": "87e45e35f0a2452733b5d5d61bcf116b44abf851cbc3743c89aff96a2ba45713",
+      "svg": "fig3-three-layer-evolution.svg",
+      "svgSha256": "17e8007bffed97dd6ac3272c5ff26739d151d29d308965de728755cd9a9fb7b2"
+    }
+  },
+  "schemaVersion": 1,
+  "sourceLabel": "v0.3.3-927a307",
+  "verifiedArchiveFiles": 631,
+  "verifiedArchiveReports": 31
+}
