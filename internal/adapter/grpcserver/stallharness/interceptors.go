@@ -113,9 +113,10 @@ func (g *StallGate) PausedDuration() time.Duration {
 // observations can be injected cleanly across 0.3.3, 4A, and 4B.
 type StallAgentServer struct {
 	capmeshv1.UnimplementedAgentServiceServer
-	Inner    capmeshv1.AgentServiceServer
-	RecvGate *StallGate
-	SendGate *StallGate
+	Inner        capmeshv1.AgentServiceServer
+	RecvGate     *StallGate
+	SendGate     *StallGate
+	DataRecvGate *StallGate
 
 	OnRecv func(msg *capmeshv1.AgentMessage, at time.Time)
 	OnSend func(cmd *capmeshv1.AgentCommand, at time.Time)
@@ -125,14 +126,16 @@ type StallAgentServer struct {
 	receivedHeartbeats atomic.Uint64
 	receivedStatuses   atomic.Uint64
 	sentCommands       atomic.Uint64
+	receivedDataMsgs   atomic.Uint64
 }
 
 // NewStallAgentServer creates a wrapper around inner with initialized gates.
 func NewStallAgentServer(inner capmeshv1.AgentServiceServer) *StallAgentServer {
 	return &StallAgentServer{
-		Inner:    inner,
-		RecvGate: NewStallGate(),
-		SendGate: NewStallGate(),
+		Inner:        inner,
+		RecvGate:     NewStallGate(),
+		SendGate:     NewStallGate(),
+		DataRecvGate: NewStallGate(),
 	}
 }
 
@@ -143,6 +146,42 @@ func (s *StallAgentServer) Connect(stream capmeshv1.AgentService_ConnectServer) 
 		parent:                     s,
 	}
 	return s.Inner.Connect(wrapped)
+}
+
+// ConnectData implements capmeshv1.AgentServiceServer with an independent DataRecvGate
+// so C1a tests can stall ConnectData.Recv() without pausing Connect.Recv().
+func (s *StallAgentServer) ConnectData(stream capmeshv1.AgentService_ConnectDataServer) error {
+	wrapped := &stallDataStream{
+		AgentService_ConnectDataServer: stream,
+		parent:                         s,
+	}
+	return s.Inner.ConnectData(wrapped)
+}
+
+type stallDataStream struct {
+	capmeshv1.AgentService_ConnectDataServer
+	parent   *StallAgentServer
+	attached bool
+}
+
+func (w *stallDataStream) Recv() (*capmeshv1.DataClientMessage, error) {
+	if w.attached && w.parent.DataRecvGate != nil {
+		if err := w.parent.DataRecvGate.Wait(w.Context()); err != nil {
+			return nil, err
+		}
+	}
+	msg, err := w.AgentService_ConnectDataServer.Recv()
+	if err != nil {
+		return nil, err
+	}
+	w.parent.receivedDataMsgs.Add(1)
+	if msg.GetAttach() != nil {
+		w.attached = true
+	}
+	if msg.GetBatch() != nil || msg.GetPackedBatch() != nil {
+		w.parent.receivedBatches.Add(1)
+	}
+	return msg, nil
 }
 
 func (s *StallAgentServer) ReceivedMessages() uint64   { return s.receivedMessages.Load() }

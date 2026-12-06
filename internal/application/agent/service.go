@@ -180,6 +180,9 @@ func (s *Service) reserveStart(parent context.Context, request StartRequest) (*r
 	source.LogicalInterface = logicalInterface
 
 	lifecycle := s.lifecycle()
+	if lifecycle != nil && lifecycle.IsControlOnlyDegraded() {
+		return nil, ports.ErrDataUnavailable
+	}
 
 	s.mu.Lock()
 	sources := s.captures[request.SessionID]
@@ -468,6 +471,44 @@ func (s *Service) StopAll() {
 	}
 }
 
+// FailAllWithReason stops all running captures (e.g. when DATA_RECOVERY_TIMEOUT
+// expires in split mode) while Connect remains alive, emitting FAILED(reason) for each.
+func (s *Service) FailAllWithReason(reason string) {
+	type victim struct {
+		sessionID string
+		entry     *activeCapture
+	}
+	s.mu.Lock()
+	var victims []victim
+	for sid, sources := range s.captures {
+		for _, entry := range sources {
+			victims = append(victims, victim{sessionID: sid, entry: entry})
+		}
+		delete(s.captures, sid)
+	}
+	s.mu.Unlock()
+
+	lifecycle := s.lifecycle()
+	for _, v := range victims {
+		v.entry.closeStopReading()
+		v.entry.hardCancel()
+		v.entry.releaseSlot(lifecycle)
+		var drops uint64
+		if lifecycle != nil {
+			drops = lifecycle.SourceDroppedPackets(v.sessionID, v.entry.sourceID, v.entry.captureGen)
+			lifecycle.ClearSourceState(v.sessionID, v.entry.sourceID, v.entry.captureGen)
+		}
+		_ = s.sendStatus(context.Background(), ports.CaptureStatusEvent{
+			SessionID:         v.sessionID,
+			SourceID:          v.entry.sourceID,
+			State:             "FAILED",
+			Error:             reason,
+			CaptureGeneration: v.entry.captureGen,
+			DroppedPackets:    drops,
+		})
+	}
+}
+
 func (s *Service) forwardBatches(
 	parentCtx context.Context,
 	ctx context.Context,
@@ -496,6 +537,58 @@ func (s *Service) forwardBatches(
 		stopCmdID := entry.stopCommandID
 		s.mu.Unlock()
 		cumDrops := lifecycle.SourceDroppedPackets(sessionID, source.ID, effectiveGen)
+		if lifecycle.StreamMode() == "split" {
+			if aborted || lifecycle.IsDataDown() || lifecycle.IsControlOnlyDegraded() {
+				entry.releaseSlot(lifecycle)
+				lifecycle.ClearSourceState(sessionID, source.ID, effectiveGen)
+				_ = lifecycle.SendStatusEvent(context.Background(), ports.CaptureStatusEvent{
+					SessionID:          sessionID,
+					SourceID:           source.ID,
+					State:              "STOPPED",
+					CommandID:          stopCmdID,
+					CaptureGeneration:  entry.captureGen,
+					DataDrained:        false,
+					DroppedPackets:     cumDrops,
+					DataBarrierAborted: true,
+				})
+				return
+			}
+			// Split mode: send STOPPED(data_drained=false) on Connect AND push SourceBarrier
+			// behind trailing PacketBatches on ConnectData via markerSlot (Section 7.1).
+			_ = lifecycle.SendStatusEvent(context.Background(), ports.CaptureStatusEvent{
+				SessionID:         sessionID,
+				SourceID:          source.ID,
+				State:             "STOPPED",
+				CommandID:         stopCmdID,
+				CaptureGeneration: entry.captureGen,
+				DataDrained:       false,
+				DroppedPackets:    cumDrops,
+			})
+			barrierEvent := ports.CaptureStatusEvent{
+				SessionID:         sessionID,
+				SourceID:          source.ID,
+				State:             "STOPPED",
+				CommandID:         stopCmdID,
+				CaptureGeneration: entry.captureGen,
+				DataDrained:       true,
+				DroppedPackets:    cumDrops,
+			}
+			if entry.takeSlotOwnership() {
+				if !lifecycle.EnqueueDrainMarker(barrierEvent) {
+					_ = lifecycle.SendStatusEvent(context.Background(), ports.CaptureStatusEvent{
+						SessionID:          sessionID,
+						SourceID:           source.ID,
+						State:              "STOPPED",
+						CommandID:          stopCmdID,
+						CaptureGeneration:  entry.captureGen,
+						DataDrained:        false,
+						DroppedPackets:     cumDrops,
+						DataBarrierAborted: true,
+					})
+				}
+			}
+			return
+		}
 		event := ports.CaptureStatusEvent{
 			SessionID:          sessionID,
 			SourceID:           source.ID,

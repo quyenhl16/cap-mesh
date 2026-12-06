@@ -17,6 +17,14 @@ const (
 	ProtocolV2   = "v2"
 	ProtocolAuto = "auto"
 
+	// Phase 4B stream modes negotiated independently of packet protocol v1/v2.
+	StreamModeCombined = "combined"
+	StreamModeSplit    = "split"
+	StreamModeAuto     = "auto"
+
+	// MaxControlMessageBytes bounds messages arriving on Connect once split mode is active.
+	MaxControlMessageBytes = 64 << 10
+
 	// Phase 4A negotiated control/drain features on Connect.
 	FeatureHeartbeatAck = "heartbeat_ack"
 	FeatureCommandID    = "command_id"
@@ -212,6 +220,37 @@ func SupportedProtocolsForMode(mode string) ([]string, error) {
 		return []string{ProtocolV1}, nil
 	}
 	return []string{ProtocolV2, ProtocolV1}, nil
+}
+
+// ParseAgentStreamMode validates CAPMESH_AGENT_STREAM_MODE (combined | auto | split).
+func ParseAgentStreamMode(value string) (string, error) {
+	normalized := strings.ToLower(strings.TrimSpace(value))
+	switch normalized {
+	case "", StreamModeCombined:
+		return StreamModeCombined, nil
+	case StreamModeAuto:
+		return StreamModeAuto, nil
+	case StreamModeSplit:
+		return StreamModeSplit, nil
+	default:
+		return "", fmt.Errorf("invalid agent stream mode %q (supported: combined, auto, split)", value)
+	}
+}
+
+// SupportedStreamModesForMode returns the ordered stream modes advertised in RegisterAgent.
+func SupportedStreamModesForMode(mode string) ([]string, error) {
+	parsed, err := ParseAgentStreamMode(mode)
+	if err != nil {
+		return nil, err
+	}
+	switch parsed {
+	case StreamModeSplit:
+		return []string{StreamModeSplit}, nil
+	case StreamModeAuto:
+		return []string{StreamModeSplit, StreamModeCombined}, nil
+	default:
+		return []string{StreamModeCombined}, nil
+	}
 }
 
 func EstimateMaxV1MessageBytes(maxPackets, maxBytes int) int64 {
@@ -477,7 +516,7 @@ func ValidateV1ProtoBatch(batch *capmeshv1.PacketBatch, limits TransportLimits) 
 	return int(total), nil
 }
 
-func ValidateEncodedMessageSize(message *capmeshv1.AgentMessage, limits TransportLimits) (int, error) {
+func ValidateEncodedMessageSize(message proto.Message, limits TransportLimits) (int, error) {
 	limits = limits.normalized()
 	size := proto.Size(message)
 	if uint64(size) > uint64(limits.MaxEncodedBytes) {

@@ -6,6 +6,8 @@ option go_package = "github.com/quyenhl16/cap-mesh/api/capmesh/v1;capmeshv1";
 
 service AgentService {
   rpc Connect(stream AgentMessage) returns (stream AgentCommand);
+  // Phase 4B: dedicated data plane stream (authorized for SharedToken / AgentToken).
+  rpc ConnectData(stream DataClientMessage) returns (stream DataServerMessage);
 }
 
 service CaptureService {
@@ -29,8 +31,9 @@ message AgentMessage {
   RegisterAgent register = 1;
   Heartbeat heartbeat = 2;
   CaptureStatus status = 3;
-  PacketBatch batch = 4;
-  PackedPacketBatch packed_batch = 5;
+  PacketBatch batch = 4;                  // Rejected on Connect when stream_mode == "split"
+  PackedPacketBatch packed_batch = 5;     // Rejected on Connect when stream_mode == "split"
+  RequestDataGrant request_data_grant = 6; // Phase 4B: request fresh ticket for ConnectData reattach
 }
 
 message AgentCommand {
@@ -38,7 +41,7 @@ message AgentCommand {
   StopCapture stop = 2;
   TransportNegotiation transport_negotiation = 3;
   HeartbeatAck heartbeat_ack = 4; // Phase 4A: negotiated via feature "heartbeat_ack"
-  // field 5 reserved for Phase 4B data_grant
+  DataAttachGrant data_grant = 5; // Phase 4B: response to RequestDataGrant
 }
 
 message TransportLimits {
@@ -51,11 +54,26 @@ message TransportLimits {
 message TransportNegotiation {
   string protocol = 1;
   TransportLimits limits = 2;
-  // field 3 reserved for Phase 4B stream_mode
-  string server_boot_id = 4;             // Phase 4A: random server boot identifier
-  uint64 control_generation = 5;         // Phase 4A: monotonic fencing epoch for this Connect stream
-  // field 6 reserved for Phase 4B initial_data_grant
-  repeated string accepted_features = 7; // Phase 4A: intersection of advertised features
+  string stream_mode = 3;                 // Phase 4B: "combined" (default) | "split"
+  string server_boot_id = 4;              // Phase 4A: random server boot identifier
+  uint64 control_generation = 5;          // Phase 4A: monotonic fencing epoch for this Connect stream
+  DataAttachGrant initial_data_grant = 6; // Phase 4B: issued when stream_mode == "split"
+  repeated string accepted_features = 7;  // Phase 4A: intersection of advertised features
+}
+
+message DataAttachGrant {
+  string ticket = 1;           // Random 128-bit hex, one-time, TTL=5s (NEVER log/metric)
+  string audience_boot_id = 2; // Phase 4: server_boot_id; Phase 6: target ingest boot ID
+  string attachment_id = 3;    // Phase 4: "node:<node>/ctrl:<control_generation>"
+  uint64 data_generation = 4;  // Monotonic per attachment_id starting at 1
+  int64 expires_unix_nano = 5; // Diagnostic timestamp; server checks expiry with monotonic clock
+  string data_endpoint = 6;    // Phase 6: target ingest address; Phase 4: "" (reuse Connect target)
+}
+
+message RequestDataGrant {
+  string attachment_id = 1;
+  uint64 previous_data_generation = 2;
+  string reason = 3;
 }
 
 message RegisterAgent {
@@ -63,8 +81,8 @@ message RegisterAgent {
   map<string, string> interfaces = 2;
   repeated string supported_protocols = 3;
   TransportLimits limits = 4;
-  // field 5 reserved for Phase 4B supported_stream_modes
-  repeated string features = 6; // Phase 4A: ["heartbeat_ack", "command_id", "stop_drain_v1"]
+  repeated string supported_stream_modes = 5; // Phase 4B: ["combined", "split"]; empty => ["combined"]
+  repeated string features = 6;               // Phase 4A: ["heartbeat_ack", "command_id", "stop_drain_v1"]
 }
 
 message Heartbeat {
@@ -112,6 +130,51 @@ message StopCapture {
   string source_id = 2;
   string command_id = 3;         // Phase 4A
   uint64 capture_generation = 4; // Phase 4A: 0 stops active generation(s) for source/session
+}
+
+// --- Dedicated messages for AgentService.ConnectData (Phase 4B) ---
+
+message DataClientMessage {
+  AttachData attach = 1;
+  PacketBatch batch = 2;
+  PackedPacketBatch packed_batch = 3;
+  SourceBarrier barrier = 4;
+}
+
+message DataServerMessage {
+  DataAccepted accepted = 1;
+  SourceBarrierAck barrier_ack = 2;
+}
+
+message AttachData {
+  string ticket = 1;
+  string audience_boot_id = 2;
+  string attachment_id = 3;
+  uint64 control_generation = 4;
+  uint64 data_generation = 5;
+  string node_name = 6;
+}
+
+message DataAccepted {
+  string attachment_id = 1;
+  uint64 data_generation = 2;
+  TransportLimits limits = 3;
+}
+
+message SourceBarrier {
+  string session_id = 1;
+  string source_id = 2;
+  string command_id = 3;
+  uint64 capture_generation = 4;
+  uint64 data_generation = 5;
+  uint64 dropped_packets = 6; // Cumulative drops for this capture_generation
+}
+
+message SourceBarrierAck {
+  string session_id = 1;
+  string source_id = 2;
+  string command_id = 3;
+  uint64 capture_generation = 4;
 }
 
 message CaptureSource {

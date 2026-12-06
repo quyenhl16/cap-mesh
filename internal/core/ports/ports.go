@@ -17,6 +17,7 @@ var (
 	ErrBatchDropped           = errors.New("batch dropped")
 	ErrControlStatusQueueFull = errors.New("control status queue full")
 	ErrAgentCaptureLimit      = errors.New("agent_capture_limit")
+	ErrDataUnavailable        = errors.New("data_unavailable")
 )
 
 type RecordingCapacityExceededError struct {
@@ -34,6 +35,15 @@ type SessionRepository interface {
 	List(context.Context) ([]domain.Session, error)
 }
 
+type DataAttachGrant struct {
+	Ticket          string
+	AudienceBootID  string
+	AttachmentID    string
+	DataGeneration  uint64
+	ExpiresUnixNano int64
+	DataEndpoint    string
+}
+
 type AgentCommand struct {
 	Kind              string
 	SessionID         string
@@ -44,6 +54,18 @@ type AgentCommand struct {
 	Source            domain.CaptureSource
 	CommandID         string
 	CaptureGeneration uint64
+	DataGrant         *DataAttachGrant
+}
+
+// SourceBarrierEvent reports arrival of a trailing SourceBarrier on ConnectData (Phase 4B).
+type SourceBarrierEvent struct {
+	Node              string
+	SessionID         string
+	SourceID          string
+	CommandID         string
+	CaptureGeneration uint64
+	DataGeneration    uint64
+	DroppedPackets    uint64
 }
 
 // StoppedSourceRef identifies one (source_id, capture_generation) actually stopped
@@ -74,9 +96,11 @@ type AgentCommander interface {
 }
 
 // AgentMetadataProvider is optionally implemented by AgentCommander to expose
-// negotiated features and agent-wide capture limits without breaking simple mocks.
+// negotiated features, stream modes, schedulable nodes, and agent-wide capture limits.
 type AgentMetadataProvider interface {
 	NodeHasFeature(node, feature string) bool
+	NodeStreamMode(node string) string
+	CaptureReadyNodes() []string
 	NodeMaxActiveCaptures(node string) uint32
 	SetNodeActiveCaptures(node string, active uint32)
 }
@@ -222,6 +246,9 @@ type AgentLifecycleReporter interface {
 	EnqueueDrainMarker(event CaptureStatusEvent) bool
 	SourceDroppedPackets(sessionID, sourceID string, captureGen uint64) uint64
 	ClearSourceState(sessionID, sourceID string, captureGen uint64)
+	StreamMode() string
+	IsDataDown() bool
+	IsControlOnlyDegraded() bool
 }
 
 type CaptureProgress struct {

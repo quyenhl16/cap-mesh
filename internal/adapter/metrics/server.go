@@ -38,6 +38,8 @@ type Server struct {
 	commandRoundtrip          *prometheus.HistogramVec
 	stopDrainDuration         *prometheus.HistogramVec
 	sessionsDegraded          *prometheus.CounterVec
+	dataAttachTotal           *prometheus.CounterVec
+	estimatedInflightLost     prometheus.Counter
 	sampleEvery               uint64
 }
 
@@ -81,9 +83,11 @@ func NewServerWithSampling(registerer prometheus.Registerer, sampleEvery uint64)
 		commandRoundtrip:          prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "capmesh_server_command_roundtrip_seconds", Help: "Server-observed roundtrip time from dispatching Start/Stop to receiving RUNNING/STOPPED status.", Buckets: prometheus.ExponentialBuckets(100e-6, 2, 18)}, []string{"kind", "mode"}),
 		stopDrainDuration:         prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "capmesh_server_stop_drain_duration_seconds", Help: "Time spent waiting for parallel agent drain during StopSession.", Buckets: prometheus.ExponentialBuckets(100e-6, 2, 18)}, []string{"mode", "outcome"}),
 		sessionsDegraded:          prometheus.NewCounterVec(prometheus.CounterOpts{Name: "capmesh_server_sessions_degraded_total", Help: "Session degradation events marked incomplete by low-cardinality reason."}, []string{"reason"}),
+		dataAttachTotal:           prometheus.NewCounterVec(prometheus.CounterOpts{Name: "capmesh_server_data_attach_total", Help: "ConnectData attach handshakes counted by low-cardinality result."}, []string{"result"}),
+		estimatedInflightLost:     prometheus.NewCounter(prometheus.CounterOpts{Name: "capmesh_server_estimated_inflight_lost_packets_total", Help: "Estimated packets lost in-flight across ConnectData disconnects (serverSequenceGap - agentDroppedPackets)."}),
 		sampleEvery:               sampleEvery,
 	}
-	registerer.MustRegister(m.received, m.emitted, m.batches, m.batchPackets, m.batchBytes, m.sequenceGapEvents, m.sequenceGapPackets, m.late, m.subscriberDrops, m.subscribers, m.reorderSize, m.reorderWait, m.fanoutDuration, m.fanoutDeliveries, m.queueUsage, m.rebatchPackets, m.rebatchBytes, m.rebatchAge, m.rebatchFlushes, m.transportConnections, m.transportSelections, m.transportBatches, m.transportPackets, m.transportDecodeDuration, m.transportEncodedBytes, m.transportValidationErrors, m.heartbeatExpirations, m.fencedConnections, m.commandRoundtrip, m.stopDrainDuration, m.sessionsDegraded)
+	registerer.MustRegister(m.received, m.emitted, m.batches, m.batchPackets, m.batchBytes, m.sequenceGapEvents, m.sequenceGapPackets, m.late, m.subscriberDrops, m.subscribers, m.reorderSize, m.reorderWait, m.fanoutDuration, m.fanoutDeliveries, m.queueUsage, m.rebatchPackets, m.rebatchBytes, m.rebatchAge, m.rebatchFlushes, m.transportConnections, m.transportSelections, m.transportBatches, m.transportPackets, m.transportDecodeDuration, m.transportEncodedBytes, m.transportValidationErrors, m.heartbeatExpirations, m.fencedConnections, m.commandRoundtrip, m.stopDrainDuration, m.sessionsDegraded, m.dataAttachTotal, m.estimatedInflightLost)
 	return m
 }
 
@@ -162,6 +166,16 @@ func (m *Server) ObserveStopDrain(mode, outcome string, duration time.Duration) 
 
 func (m *Server) SessionDegraded(reason string) {
 	m.sessionsDegraded.WithLabelValues(reason).Inc()
+}
+
+func (m *Server) ObserveDataAttach(result string) {
+	m.dataAttachTotal.WithLabelValues(result).Inc()
+}
+
+func (m *Server) AddEstimatedInflightLost(packets uint64) {
+	if packets > 0 {
+		m.estimatedInflightLost.Add(float64(packets))
+	}
 }
 
 type Noop struct{}

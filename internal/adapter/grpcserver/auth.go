@@ -38,7 +38,7 @@ func StreamAuth(config AuthConfig) grpc.StreamServerInterceptor {
 
 func (c AuthConfig) tokensForMethod(method string) []string {
 	switch method {
-	case "/capmesh.v1.AgentService/Connect":
+	case "/capmesh.v1.AgentService/Connect", "/capmesh.v1.AgentService/ConnectData":
 		return []string{c.SharedToken, c.AgentToken}
 	case "/capmesh.v1.CaptureService/CreateSession", "/capmesh.v1.CaptureService/StopSession", "/capmesh.v1.CaptureService/StartContinuousCapture", "/capmesh.v1.CaptureService/StopContinuousCapture", "/capmesh.v1.CaptureService/StartWorkloadLogCapture", "/capmesh.v1.CaptureService/StopWorkloadLogCapture", "/capmesh.v1.CaptureService/CleanSessionRecordings":
 		return []string{c.SharedToken, c.AdminToken}

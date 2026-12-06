@@ -14,7 +14,11 @@ import (
 	"github.com/quyenhl16/cap-mesh/internal/core/domain"
 	"github.com/quyenhl16/cap-mesh/internal/core/ports"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
+
+type domainBatch = domain.PacketBatch
 
 const (
 	agentTransportSampleEvery    = 64
@@ -25,7 +29,10 @@ const (
 	maxTrackedHeartbeatSequences = 64
 )
 
-var errQueueFullDropped = fmt.Errorf("%w: %w", ports.ErrBatchDropped, ports.ErrQueueFull)
+var (
+	errQueueFullDropped = fmt.Errorf("%w: %w", ports.ErrBatchDropped, ports.ErrQueueFull)
+	errDataDownDropped  = fmt.Errorf("%w: data_down", ports.ErrBatchDropped)
+)
 
 type sourceKey struct {
 	sessionID string
@@ -102,6 +109,8 @@ type Reporter struct {
 	nextCaptureGen     uint64
 	protocol           string
 	protocolLocked     bool
+	streamMode         string
+	agentState         string
 	limits             grpcapi.TransportLimits
 	acceptedFeatures   map[string]struct{}
 	serverBootID       string
@@ -113,6 +122,7 @@ type Reporter struct {
 	dataSlots          chan struct{}
 	markerSlots        chan struct{}
 	activeCaptures     atomic.Int64
+	inflightBarriers   *inflightBarrierSet
 	statuses           chan queuedStatus
 	statusWake         chan struct{}
 	watchers           map[sourceKey]*sourceWatcher
@@ -160,6 +170,8 @@ func NewReporterWithConfig(cfg ReporterConfig) *Reporter {
 	}
 	return &Reporter{
 		protocol:           grpcapi.ProtocolV1,
+		streamMode:         grpcapi.StreamModeCombined,
+		agentState:         AgentStateDisconnected,
 		limits:             grpcapi.DefaultTransportLimits(),
 		acceptedFeatures:   make(map[string]struct{}),
 		dataCap:            cfg.OutboundQueueSize,
@@ -168,6 +180,7 @@ func NewReporterWithConfig(cfg ReporterConfig) *Reporter {
 		outbound:           make(chan outboundItem, cfg.OutboundQueueSize+cfg.MaxActiveCaptures),
 		dataSlots:          make(chan struct{}, cfg.OutboundQueueSize),
 		markerSlots:        make(chan struct{}, cfg.MaxActiveCaptures),
+		inflightBarriers:   newInflightBarrierSet(),
 		statuses:           make(chan queuedStatus, cfg.StatusQueueSize),
 		statusWake:         make(chan struct{}, 1),
 		watchers:           make(map[sourceKey]*sourceWatcher),
@@ -226,6 +239,116 @@ func (r *Reporter) ControlGeneration() uint64 {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.controlGeneration
+}
+
+func (r *Reporter) StreamMode() string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.streamMode == "" {
+		return grpcapi.StreamModeCombined
+	}
+	return r.streamMode
+}
+
+func (r *Reporter) AgentState() string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.agentState
+}
+
+func (r *Reporter) IsDataDown() bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.agentState == AgentStateDataDown
+}
+
+func (r *Reporter) IsControlOnlyDegraded() bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.agentState == AgentStateControlOnlyDegraded
+}
+
+func (r *Reporter) InflightBarriers() int {
+	return r.inflightBarriers.count()
+}
+
+// WaitInflightBarriers blocks until all SourceBarriers sent on ConnectData have
+// been acknowledged by SourceBarrierAck, used during graceful SIGTERM (Rv3-19a).
+func (r *Reporter) WaitInflightBarriers(ctx context.Context) error {
+	return r.inflightBarriers.waitZero(ctx)
+}
+
+func (r *Reporter) trackInflightBarrier(k barrierKey, st *capmeshv1.CaptureStatus) {
+	r.inflightBarriers.add(k, st)
+}
+
+func (r *Reporter) ackInflightBarrier(sessionID, sourceID string, captureGen uint64) {
+	r.inflightBarriers.remove(barrierKey{sessionID: sessionID, sourceID: sourceID, captureGen: captureGen})
+}
+
+func (r *Reporter) setAgentState(generation uint64, state string) {
+	r.mu.Lock()
+	if r.generation == generation {
+		r.agentState = state
+	}
+	r.mu.Unlock()
+}
+
+// enterDataDown transitions a split connection into DATA_DOWN, discards queued
+// data batches (returning dataSlots), releases queued markerSlots, and emits
+// STOPPED(data_barrier_aborted=true) immediately over Connect for every discarded
+// or unacknowledged barrier so server drainTracker finishes without waiting 5s (Rv3-24).
+func (r *Reporter) enterDataDown(generation uint64) {
+	r.mu.Lock()
+	if r.generation != generation || !r.connected {
+		r.mu.Unlock()
+		return
+	}
+	r.agentState = AgentStateDataDown
+	r.mu.Unlock()
+
+	var aborted []*capmeshv1.CaptureStatus
+	for {
+		select {
+		case entry := <-r.outbound:
+			if entry.kind == outboundKindDrainMarker {
+				r.ReleaseMarkerSlot()
+				if entry.generation == generation && entry.marker != nil {
+					aborted = append(aborted, entry.marker)
+				}
+			} else {
+				r.releaseDataSlot()
+				if r.metrics != nil {
+					r.metrics.ObserveOutboundDiscard(len(entry.batch.Packets))
+				}
+				r.recordDrop("generation_discard", len(entry.batch.Packets))
+			}
+			r.observeQueue()
+		default:
+			goto flushInflight
+		}
+	}
+flushInflight:
+	aborted = append(aborted, r.inflightBarriers.drainAll()...)
+	for _, st := range aborted {
+		if st == nil {
+			continue
+		}
+		drops := st.GetDroppedPackets()
+		if cur := r.SourceDroppedPackets(st.GetSessionId(), st.GetSourceId(), st.GetCaptureGeneration()); cur > drops {
+			drops = cur
+		}
+		_ = r.SendStatusEvent(context.Background(), ports.CaptureStatusEvent{
+			SessionID:          st.GetSessionId(),
+			SourceID:           st.GetSourceId(),
+			State:              "STOPPED",
+			CommandID:          st.GetCommandId(),
+			CaptureGeneration:  st.GetCaptureGeneration(),
+			DataDrained:        false,
+			DroppedPackets:     drops,
+			DataBarrierAborted: true,
+		})
+	}
 }
 
 // AcquireMarkerSlot performs a non-blocking (fail-fast) acquisition of one
@@ -342,6 +465,7 @@ func (r *Reporter) SendBatch(ctx context.Context, batch domain.PacketBatch) erro
 	connected := r.connected
 	generation := r.generation
 	protocol := r.protocol
+	agentState := r.agentState
 	limits := r.limits
 	var captureGen uint64
 	if watcher := r.watchers[key]; watcher != nil {
@@ -370,12 +494,19 @@ func (r *Reporter) SendBatch(ctx context.Context, batch domain.PacketBatch) erro
 		return err
 	}
 
+	// In split DATA_DOWN / CONTROL_ONLY_DEGRADED, drop non-fatally with reason="data_down"
+	// and trigger coalesced DEGRADED via statusWake without touching r.statuses (Rv3-14, Rv3-17a).
+	if agentState == AgentStateDataDown || agentState == AgentStateControlOnlyDegraded {
+		r.noteDropWithReason("data_down", key, captureGen, state, len(batch.Packets))
+		return errDataDownDropped
+	}
+
 	// Dual semaphore guard (Rv3-24): producers acquire dataSlots non-blockingly
 	// so they can NEVER encroach on the markerSlots reserve in r.outbound.
 	select {
 	case r.dataSlots <- struct{}{}:
 	default:
-		r.noteQueueDrop(key, captureGen, state, len(batch.Packets))
+		r.noteDropWithReason("queue_full", key, captureGen, state, len(batch.Packets))
 		return errQueueFullDropped
 	}
 
@@ -390,11 +521,11 @@ func (r *Reporter) SendBatch(ctx context.Context, batch domain.PacketBatch) erro
 	return nil
 }
 
-func (r *Reporter) noteQueueDrop(key sourceKey, captureGen uint64, state *sourceStatusState, packets int) {
+func (r *Reporter) noteDropWithReason(reason string, key sourceKey, captureGen uint64, state *sourceStatusState, packets int) {
 	if packets < 0 {
 		packets = 0
 	}
-	r.recordDrop("queue_full", packets)
+	r.recordDrop(reason, packets)
 	if key.sessionID == "" && key.sourceID == "" {
 		return
 	}
@@ -436,10 +567,11 @@ func (r *Reporter) EnqueueDrainMarker(event ports.CaptureStatusEvent) bool {
 	r.mu.RLock()
 	connected := r.connected
 	generation := r.generation
+	agentState := r.agentState
 	state := r.sourceStates[key]
 	r.mu.RUnlock()
 
-	if !connected {
+	if !connected || agentState == AgentStateDataDown || agentState == AgentStateControlOnlyDegraded {
 		r.ReleaseMarkerSlot()
 		return false
 	}
@@ -670,6 +802,8 @@ func (r *Reporter) beginConnection(localLimits grpcapi.TransportLimits) uint64 {
 	r.connected = true
 	r.protocol = grpcapi.ProtocolV1
 	r.protocolLocked = false
+	r.streamMode = grpcapi.StreamModeCombined
+	r.agentState = AgentStateNegotiating
 	r.limits = grpcapi.IntersectTransportLimits(localLimits, grpcapi.LegacyTransportLimits())
 	clear(r.acceptedFeatures)
 	r.serverBootID = ""
@@ -686,10 +820,23 @@ func (r *Reporter) completeNegotiation(generation uint64, protocol string, limit
 }
 
 func (r *Reporter) completeNegotiationWithFeatures(generation uint64, protocol string, limits grpcapi.TransportLimits, serverBootID string, controlGen uint64, features []string) {
+	r.completeNegotiationFull(generation, protocol, grpcapi.StreamModeCombined, limits, serverBootID, controlGen, features)
+}
+
+func (r *Reporter) completeNegotiationFull(generation uint64, protocol, streamMode string, limits grpcapi.TransportLimits, serverBootID string, controlGen uint64, features []string) {
+	if streamMode == "" {
+		streamMode = grpcapi.StreamModeCombined
+	}
 	r.mu.Lock()
 	if r.generation == generation {
 		r.protocol = protocol
 		r.protocolLocked = true
+		r.streamMode = streamMode
+		if streamMode == grpcapi.StreamModeSplit {
+			r.agentState = AgentStatePreparedSplit
+		} else {
+			r.agentState = AgentStateReadyCombined
+		}
 		r.limits = limits
 		r.serverBootID = serverBootID
 		r.controlGeneration = controlGen
@@ -713,6 +860,8 @@ func (r *Reporter) endConnection(generation uint64) {
 	r.connected = false
 	r.protocol = grpcapi.ProtocolV1
 	r.protocolLocked = false
+	r.streamMode = grpcapi.StreamModeCombined
+	r.agentState = AgentStateDisconnected
 	r.limits = grpcapi.DefaultTransportLimits()
 	clear(r.acceptedFeatures)
 	r.serverBootID = ""
@@ -721,6 +870,7 @@ func (r *Reporter) endConnection(generation uint64) {
 	clear(r.sourceStates)
 	clear(r.sessionPending)
 	r.mu.Unlock()
+	_ = r.inflightBarriers.drainAll()
 
 	if r.transportMetrics != nil {
 		r.transportMetrics.ResetTransportProtocol()
@@ -800,16 +950,25 @@ func (r *Reporter) failSource(generation uint64, key sourceKey, captureGen uint6
 
 // AgentTransport manages a single Connect stream generation.
 type AgentTransport struct {
-	client             capmeshv1.AgentServiceClient
-	reporter           *Reporter
-	token              string
-	protocolMode       string
-	limits             grpcapi.TransportLimits
-	advertisedFeatures []string
-	heartbeatInterval  time.Duration
-	senderStallTimeout time.Duration
-	onHeartbeatRTT     func(time.Duration)
-	metrics            interface {
+	sharedConn          *grpc.ClientConn
+	client              capmeshv1.AgentServiceClient
+	reporter            *Reporter
+	token               string
+	protocolMode        string
+	streamMode          string
+	limits              grpcapi.TransportLimits
+	advertisedFeatures  []string
+	heartbeatInterval   time.Duration
+	senderStallTimeout  time.Duration
+	handshakeTimeout    time.Duration
+	dataStallTimeout    time.Duration
+	dataRecoveryTimeout time.Duration
+	reattachBackoffBase time.Duration
+	reattachBackoffMax  time.Duration
+	dataDialer          func(ctx context.Context, endpoint string) (*grpc.ClientConn, error)
+	onRecoveryTimeout   func()
+	onHeartbeatRTT      func(time.Duration)
+	metrics             interface {
 		ObserveTransportSend(string, time.Duration, error)
 	}
 	transportMetrics agentTransportMetrics
@@ -822,15 +981,69 @@ func NewAgentTransport(connection *grpc.ClientConn, reporter *Reporter, token st
 		limits.MaxActiveCaptures = uint32(reporter.MaxActiveCaptures())
 	}
 	return &AgentTransport{
-		client:             capmeshv1.NewAgentServiceClient(connection),
-		reporter:           reporter,
-		token:              token,
-		protocolMode:       grpcapi.ProtocolAuto,
-		limits:             limits,
-		advertisedFeatures: grpcapi.Phase4AFeatures(),
-		heartbeatInterval:  defaultHeartbeatInterval,
-		senderStallTimeout: defaultSenderStallTimeout,
+		sharedConn:          connection,
+		client:              capmeshv1.NewAgentServiceClient(connection),
+		reporter:            reporter,
+		token:               token,
+		protocolMode:        grpcapi.ProtocolAuto,
+		streamMode:          grpcapi.StreamModeCombined,
+		limits:              limits,
+		advertisedFeatures:  grpcapi.Phase4AFeatures(),
+		heartbeatInterval:   defaultHeartbeatInterval,
+		senderStallTimeout:  defaultSenderStallTimeout,
+		handshakeTimeout:    defaultStreamHandshakeTimeout,
+		dataStallTimeout:    defaultDataStallTimeout,
+		dataRecoveryTimeout: defaultDataRecoveryTimeout,
+		reattachBackoffBase: defaultReattachBackoffBase,
+		reattachBackoffMax:  defaultReattachBackoffMax,
 	}
+}
+
+func (t *AgentTransport) SetStreamMode(mode string) error {
+	parsed, err := grpcapi.ParseAgentStreamMode(mode)
+	if err != nil {
+		return err
+	}
+	t.streamMode = parsed
+	return nil
+}
+
+// SetDataDialer enables separate grpc.ClientConn dialing for ConnectData
+// (CAPMESH_AGENT_DATA_SEPARATE_CONN=true, locked as default by Step 3 Gate).
+// Passing nil reuses the shared control grpc.ClientConn.
+func (t *AgentTransport) SetDataDialer(dialer func(ctx context.Context, endpoint string) (*grpc.ClientConn, error)) {
+	t.dataDialer = dialer
+}
+
+func (t *AgentTransport) SetHandshakeTimeout(timeout time.Duration) {
+	if timeout > 0 {
+		t.handshakeTimeout = timeout
+	}
+}
+
+func (t *AgentTransport) SetDataStallTimeout(timeout time.Duration) {
+	if timeout > 0 {
+		t.dataStallTimeout = timeout
+	}
+}
+
+func (t *AgentTransport) SetDataRecoveryTimeout(timeout time.Duration) {
+	if timeout > 0 {
+		t.dataRecoveryTimeout = timeout
+	}
+}
+
+func (t *AgentTransport) SetReattachBackoff(base, maxDur time.Duration) {
+	if base > 0 {
+		t.reattachBackoffBase = base
+	}
+	if maxDur > 0 {
+		t.reattachBackoffMax = maxDur
+	}
+}
+
+func (t *AgentTransport) OnDataRecoveryTimeout(fn func()) {
+	t.onRecoveryTimeout = fn
 }
 
 func (t *AgentTransport) SetProtocolMode(mode string) error {
@@ -910,6 +1123,10 @@ func (t *AgentTransport) Connect(ctx context.Context, node string, interfaces ma
 	if err != nil {
 		return err
 	}
+	supportedModes, err := grpcapi.SupportedStreamModesForMode(t.streamMode)
+	if err != nil {
+		return err
+	}
 	limits := grpcapi.IntersectTransportLimits(t.limits, t.limits)
 	if limits.MaxActiveCaptures == 0 && t.reporter != nil {
 		limits.MaxActiveCaptures = uint32(t.reporter.MaxActiveCaptures())
@@ -965,11 +1182,12 @@ func (t *AgentTransport) Connect(ctx context.Context, node string, interfaces ma
 
 	if err := t.send(stream, &tracker, "register", &capmeshv1.AgentMessage{
 		Register: &capmeshv1.RegisterAgent{
-			NodeName:           node,
-			Interfaces:         interfaces,
-			SupportedProtocols: supported,
-			Limits:             grpcapi.TransportLimitsToProto(limits),
-			Features:           append([]string(nil), t.advertisedFeatures...),
+			NodeName:             node,
+			Interfaces:           interfaces,
+			SupportedProtocols:   supported,
+			Limits:               grpcapi.TransportLimitsToProto(limits),
+			SupportedStreamModes: supportedModes,
+			Features:             append([]string(nil), t.advertisedFeatures...),
 		},
 	}); err != nil {
 		return err
@@ -977,10 +1195,23 @@ func (t *AgentTransport) Connect(ctx context.Context, node string, interfaces ma
 
 	generation := t.reporter.beginConnection(limits)
 	defer t.reporter.endConnection(generation)
+
+	activeStreamMode := grpcapi.StreamModeCombined
 	if t.phase4Metrics != nil {
-		t.phase4Metrics.ObserveStreamState("control", "combined", true)
-		defer t.phase4Metrics.ObserveStreamState("control", "combined", false)
+		t.phase4Metrics.ObserveStreamState("control", activeStreamMode, true)
+		defer func() {
+			t.phase4Metrics.ObserveStreamState("control", activeStreamMode, false)
+		}()
 	}
+
+	grantReqCh := make(chan *capmeshv1.RequestDataGrant, 4)
+	grantRespCh := make(chan *capmeshv1.DataAttachGrant, 4)
+	dataFatalCh := make(chan error, 1)
+	var dataSupWG sync.WaitGroup
+	defer func() {
+		connCancel()
+		dataSupWG.Wait()
+	}()
 
 	incoming := make(chan *capmeshv1.AgentCommand, 16)
 	receiveErrors := make(chan error, 1)
@@ -1051,7 +1282,7 @@ func (t *AgentTransport) Connect(ctx context.Context, node string, interfaces ma
 		}
 
 		var batchCh <-chan outboundItem
-		if protocolLocked {
+		if protocolLocked && activeStreamMode == grpcapi.StreamModeCombined {
 			batchCh = t.reporter.outbound
 		}
 
@@ -1067,6 +1298,14 @@ func (t *AgentTransport) Connect(ctx context.Context, node string, interfaces ma
 			if err := flushCoalesced(); err != nil {
 				return wrapExitErr(err)
 			}
+		case reqGrant := <-grantReqCh:
+			if err := t.send(stream, &tracker, "request_data_grant", &capmeshv1.AgentMessage{
+				RequestDataGrant: reqGrant,
+			}); err != nil {
+				return wrapExitErr(err)
+			}
+		case fatalErr := <-dataFatalCh:
+			return fatalErr
 		case entry := <-batchCh:
 			if entry.kind == outboundKindDrainMarker {
 				t.reporter.ReleaseMarkerSlot()
@@ -1145,13 +1384,27 @@ func (t *AgentTransport) Connect(ctx context.Context, node string, interfaces ma
 					rtt := time.Since(sentAt)
 					delete(hbSentAt, ack.GetSeq())
 					if t.phase4Metrics != nil {
-						t.phase4Metrics.ObserveHeartbeatRTT("combined", rtt)
+						t.phase4Metrics.ObserveHeartbeatRTT(activeStreamMode, rtt)
 					}
 					if t.onHeartbeatRTT != nil {
 						t.onHeartbeatRTT(rtt)
 					}
 				}
-				if command.GetTransportNegotiation() == nil && command.GetStart() == nil && command.GetStop() == nil {
+				if command.GetTransportNegotiation() == nil && command.GetDataGrant() == nil && command.GetStart() == nil && command.GetStop() == nil {
+					continue
+				}
+			}
+			if grant := command.GetDataGrant(); grant != nil {
+				// Replace any unread stale grant with the freshest one.
+				select {
+				case <-grantRespCh:
+				default:
+				}
+				select {
+				case grantRespCh <- grant:
+				default:
+				}
+				if command.GetStart() == nil && command.GetStop() == nil && command.GetTransportNegotiation() == nil {
 					continue
 				}
 			}
@@ -1163,22 +1416,93 @@ func (t *AgentTransport) Connect(ctx context.Context, node string, interfaces ma
 				if !containsString(supported, selected) {
 					return fmt.Errorf("transport negotiation error: server selected unsupported protocol %q", selected)
 				}
+				selectedMode := neg.GetStreamMode()
+				if selectedMode == "" {
+					selectedMode = grpcapi.StreamModeCombined
+				}
+				if !containsString(supportedModes, selectedMode) {
+					return status.Errorf(codes.FailedPrecondition, "stream mode negotiation error: server selected %q, agent requires %v", selectedMode, supportedModes)
+				}
+				if selectedMode == grpcapi.StreamModeSplit && neg.GetInitialDataGrant() == nil {
+					return status.Error(codes.FailedPrecondition, "server selected split stream mode without initial_data_grant")
+				}
 				activeProtocol = selected
+				if selectedMode != activeStreamMode && t.phase4Metrics != nil {
+					t.phase4Metrics.ObserveStreamState("control", activeStreamMode, false)
+					t.phase4Metrics.ObserveStreamState("control", selectedMode, true)
+				}
+				activeStreamMode = selectedMode
 				activeLimits = grpcapi.IntersectTransportLimits(limits, grpcapi.TransportLimitsFromProto(neg.GetLimits()))
 				protocolLocked = true
 				accepted := grpcapi.IntersectFeatures(t.advertisedFeatures, neg.GetAcceptedFeatures())
-				t.reporter.completeNegotiationWithFeatures(generation, activeProtocol, activeLimits, neg.GetServerBootId(), neg.GetControlGeneration(), accepted)
+				t.reporter.completeNegotiationFull(generation, activeProtocol, activeStreamMode, activeLimits, neg.GetServerBootId(), neg.GetControlGeneration(), accepted)
+				if activeStreamMode == grpcapi.StreamModeSplit {
+					supCfg := dataSupervisorConfig{
+						node:                node,
+						generation:          generation,
+						controlGen:          neg.GetControlGeneration(),
+						protocol:            activeProtocol,
+						limits:              activeLimits,
+						initialGrant:        neg.GetInitialDataGrant(),
+						token:               t.token,
+						sharedConn:          t.sharedConn,
+						dataDialer:          t.dataDialer,
+						handshakeTimeout:    t.handshakeTimeout,
+						dataStallTimeout:    t.dataStallTimeout,
+						dataRecoveryTimeout: t.dataRecoveryTimeout,
+						reattachBackoffBase: t.reattachBackoffBase,
+						reattachBackoffMax:  t.reattachBackoffMax,
+						onInitialAttachError: func(err error) {
+							select {
+							case dataFatalCh <- err:
+							default:
+							}
+							connCancel()
+						},
+						onRecoveryTimeout: t.onRecoveryTimeout,
+						requestGrant: func(reqCtx context.Context, req *capmeshv1.RequestDataGrant) (*capmeshv1.DataAttachGrant, error) {
+							select {
+							case <-grantRespCh:
+							default:
+							}
+							select {
+							case grantReqCh <- req:
+							case <-reqCtx.Done():
+								return nil, reqCtx.Err()
+							case <-connCtx.Done():
+								return nil, connCtx.Err()
+							}
+							select {
+							case g := <-grantRespCh:
+								return g, nil
+							case <-reqCtx.Done():
+								return nil, reqCtx.Err()
+							case <-connCtx.Done():
+								return nil, connCtx.Err()
+							}
+						},
+					}
+					dataSupWG.Add(1)
+					go func() {
+						defer dataSupWG.Done()
+						t.runDataSupervisor(connCtx, supCfg)
+					}()
+				}
 				if command.GetStart() == nil && command.GetStop() == nil {
 					continue
 				}
 			}
 			if command.GetStart() != nil && !protocolLocked {
+				if t.streamMode == grpcapi.StreamModeSplit {
+					return status.Error(codes.FailedPrecondition, "split stream mode required but legacy server does not support TransportNegotiation")
+				}
 				// Legacy server started capture without sending TransportNegotiation.
-				// Lock this connection to v1 with legacy limits and no Phase 4 features.
+				// Lock this connection to v1 + combined with legacy limits and no Phase 4 features.
 				activeProtocol = grpcapi.ProtocolV1
+				activeStreamMode = grpcapi.StreamModeCombined
 				activeLimits = grpcapi.IntersectTransportLimits(limits, grpcapi.LegacyTransportLimits())
 				protocolLocked = true
-				t.reporter.completeNegotiationWithFeatures(generation, activeProtocol, activeLimits, "", 0, nil)
+				t.reporter.completeNegotiationFull(generation, activeProtocol, activeStreamMode, activeLimits, "", 0, nil)
 			}
 			if handle != nil {
 				if err := handle(command); err != nil {

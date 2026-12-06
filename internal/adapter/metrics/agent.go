@@ -60,6 +60,9 @@ type Agent struct {
 	commandExecDuration     *prometheus.HistogramVec
 	controlStatusCoalesced  prometheus.Counter
 	outboundDropsByReason   *prometheus.CounterVec
+	dataAttachDuration      prometheus.Histogram
+	dataDownTransitions     *prometheus.CounterVec
+	dataRecoveryDuration    prometheus.Histogram
 }
 
 func NewAgent(registerer prometheus.Registerer, inner ports.AgentReporter) *Agent {
@@ -113,8 +116,11 @@ func NewAgent(registerer prometheus.Registerer, inner ports.AgentReporter) *Agen
 		commandExecDuration:     prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "capmesh_agent_command_exec_duration_seconds", Help: "Duration of asynchronous Start/Stop command execution on the agent.", Buckets: prometheus.ExponentialBuckets(100e-6, 2, 18)}, []string{"kind"}),
 		controlStatusCoalesced:  prometheus.NewCounter(prometheus.CounterOpts{Name: "capmesh_agent_control_status_coalesced_total", Help: "Control status messages coalesced via statusWake while r.statuses was full."}),
 		outboundDropsByReason:   prometheus.NewCounterVec(prometheus.CounterOpts{Name: "capmesh_agent_outbound_drops_by_reason_total", Help: "Outbound packets dropped on the agent by low-cardinality reason."}, []string{"reason"}),
+		dataAttachDuration:      prometheus.NewHistogram(prometheus.HistogramOpts{Name: "capmesh_agent_data_attach_duration_seconds", Help: "Monotonic duration from opening ConnectData (including separate dial) to receiving DataAccepted.", Buckets: prometheus.ExponentialBuckets(100e-6, 2, 18)}),
+		dataDownTransitions:     prometheus.NewCounterVec(prometheus.CounterOpts{Name: "capmesh_agent_data_down_transitions_total", Help: "Transitions from READY_SPLIT to DATA_DOWN by low-cardinality reason."}, []string{"reason"}),
+		dataRecoveryDuration:    prometheus.NewHistogram(prometheus.HistogramOpts{Name: "capmesh_agent_data_recovery_duration_seconds", Help: "Monotonic duration spent in DATA_DOWN until ConnectData reattach succeeded.", Buckets: prometheus.ExponentialBuckets(1e-3, 2, 18)}),
 	}
-	registerer.MustRegister(a.captured, a.dropped, a.captureErrors, a.captureQueueDepth, a.captureQueueCap, a.sent, a.batches, a.batchPackets, a.batchBytes, a.batchAge, a.batchFlushes, a.streamErrors, a.streamReconnects, a.transportDuration, a.transportMessages, a.capturedBytes, a.outboundQueueDepth, a.outboundQueueCap, a.outboundOverflows, a.outboundDropped, a.outboundDisconnects, a.captureEngines, a.captureFallbacks, a.afpacketPackets, a.afpacketDrops, a.afpacketFreezes, a.afpacketPolls, a.afpacketRingBytes, a.afpacketActiveRings, a.dumpcapChildCPU, a.dumpcapActive, a.transportProtocol, a.transportSelections, a.transportBatches, a.transportPackets, a.transportPackDuration, a.transportEncodedBytes, a.transportErrors, a.transportDroppedBatches, a.transportDroppedPackets, a.transportSourceFailures, a.streamState, a.heartbeatRTT, a.activeCaptures, a.commandQueueDepth, a.commandExecDuration, a.controlStatusCoalesced, a.outboundDropsByReason)
+	registerer.MustRegister(a.captured, a.dropped, a.captureErrors, a.captureQueueDepth, a.captureQueueCap, a.sent, a.batches, a.batchPackets, a.batchBytes, a.batchAge, a.batchFlushes, a.streamErrors, a.streamReconnects, a.transportDuration, a.transportMessages, a.capturedBytes, a.outboundQueueDepth, a.outboundQueueCap, a.outboundOverflows, a.outboundDropped, a.outboundDisconnects, a.captureEngines, a.captureFallbacks, a.afpacketPackets, a.afpacketDrops, a.afpacketFreezes, a.afpacketPolls, a.afpacketRingBytes, a.afpacketActiveRings, a.dumpcapChildCPU, a.dumpcapActive, a.transportProtocol, a.transportSelections, a.transportBatches, a.transportPackets, a.transportPackDuration, a.transportEncodedBytes, a.transportErrors, a.transportDroppedBatches, a.transportDroppedPackets, a.transportSourceFailures, a.streamState, a.heartbeatRTT, a.activeCaptures, a.commandQueueDepth, a.commandExecDuration, a.controlStatusCoalesced, a.outboundDropsByReason, a.dataAttachDuration, a.dataDownTransitions, a.dataRecoveryDuration)
 	return a
 }
 
@@ -211,6 +217,39 @@ func (a *Agent) ClearSourceState(sessionID, sourceID string, captureGen uint64) 
 	if lc, ok := a.inner.(ports.AgentLifecycleReporter); ok {
 		lc.ClearSourceState(sessionID, sourceID, captureGen)
 	}
+}
+
+func (a *Agent) StreamMode() string {
+	if lc, ok := a.inner.(ports.AgentLifecycleReporter); ok {
+		return lc.StreamMode()
+	}
+	return "combined"
+}
+
+func (a *Agent) IsDataDown() bool {
+	if lc, ok := a.inner.(ports.AgentLifecycleReporter); ok {
+		return lc.IsDataDown()
+	}
+	return false
+}
+
+func (a *Agent) IsControlOnlyDegraded() bool {
+	if lc, ok := a.inner.(ports.AgentLifecycleReporter); ok {
+		return lc.IsControlOnlyDegraded()
+	}
+	return false
+}
+
+func (a *Agent) ObserveDataAttachDuration(d time.Duration) {
+	a.dataAttachDuration.Observe(d.Seconds())
+}
+
+func (a *Agent) ObserveDataDownTransition(reason string) {
+	a.dataDownTransitions.WithLabelValues(reason).Inc()
+}
+
+func (a *Agent) ObserveDataRecoveryDuration(d time.Duration) {
+	a.dataRecoveryDuration.Observe(d.Seconds())
 }
 
 func (a *Agent) ObserveStreamState(stream, mode string, up bool) {

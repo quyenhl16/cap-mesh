@@ -136,7 +136,7 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (domain.Session
 		}
 	}
 
-	connected := s.agents.ConnectedNodes()
+	connected := s.schedulableNodes()
 	sources, err := s.resolveInitialSources(ctx, targets, connected)
 	if err != nil {
 		return domain.Session{}, err
@@ -343,6 +343,7 @@ func (s *Service) Stop(ctx context.Context, id string) (domain.Session, error) {
 		for _, source := range runtime.sources {
 			gen := runtime.sourceGens[source.ID]
 			supports := hasMeta && meta.NodeHasFeature(source.NodeName, featureStopDrainV1)
+			isSplit := hasMeta && meta.NodeStreamMode(source.NodeName) == streamModeSplit
 			cmdID := s.allocateCommandID()
 			s.cmdSentAt[cmdID] = time.Now()
 			targets = append(targets, stopTarget{
@@ -350,11 +351,11 @@ func (s *Service) Stop(ctx context.Context, id string) (domain.Session, error) {
 				sourceID:   source.ID,
 				captureGen: gen,
 				commandID:  cmdID,
-				supportsV1: supports,
+				supportsV1: supports || isSplit,
 			})
 			touchedNodes = append(touchedNodes, source.NodeName)
-			if supports {
-				drain.addSource(source.NodeName, source.ID, gen)
+			if supports || isSplit {
+				drain.addSource(source.NodeName, source.ID, gen, isSplit)
 			} else {
 				drain.markLegacyPeer()
 			}
@@ -362,6 +363,7 @@ func (s *Service) Stop(ctx context.Context, id string) (domain.Session, error) {
 	} else {
 		for _, node := range session.Nodes {
 			supports := hasMeta && meta.NodeHasFeature(node, featureStopDrainV1)
+			isSplit := hasMeta && meta.NodeStreamMode(node) == streamModeSplit
 			cmdID := s.allocateCommandID()
 			s.cmdSentAt[cmdID] = time.Now()
 			targets = append(targets, stopTarget{
@@ -369,11 +371,11 @@ func (s *Service) Stop(ctx context.Context, id string) (domain.Session, error) {
 				sourceID:   "",
 				captureGen: 0,
 				commandID:  cmdID,
-				supportsV1: supports,
+				supportsV1: supports || isSplit,
 			})
 			touchedNodes = append(touchedNodes, node)
-			if supports {
-				drain.addWildcardNode(node)
+			if supports || isSplit {
+				drain.addWildcardNode(node, isSplit)
 			} else {
 				drain.markLegacyPeer()
 			}
@@ -410,7 +412,7 @@ func (s *Service) Stop(ctx context.Context, id string) (domain.Session, error) {
 
 	timedOut := false
 	needsWait := drain.finalizeRegistration()
-	_, hasLegacy, hadTargets, _, _, _ := drain.snapshot()
+	_, hasLegacy, _, _, _, _, _ := drain.snapshot()
 	if needsWait {
 		drainTimeout := s.stopDrainTimeout
 		if drainTimeout <= 0 {
@@ -433,7 +435,7 @@ func (s *Service) Stop(ctx context.Context, id string) (domain.Session, error) {
 	}
 	drainDur := time.Since(drainStarted)
 
-	drainReason, hasLegacy, hadTargets, sendFailed, aborted, remaining := drain.snapshot()
+	drainReason, hasLegacy, hasSplit, hadTargets, sendFailed, aborted, remaining := drain.snapshot()
 	s.mu.Lock()
 	delete(s.drains, id)
 	priorReason := s.incomplete[id]
@@ -462,8 +464,12 @@ func (s *Service) Stop(ctx context.Context, id string) (domain.Session, error) {
 	case hasLegacy && !hadTargets:
 		outcome = "legacy_no_drain"
 	}
+	modeLabel := streamModeCombined
+	if hasSplit {
+		modeLabel = streamModeSplit
+	}
 	if s.phase4Metrics != nil {
-		s.phase4Metrics.ObserveStopDrain("combined", outcome, drainDur)
+		s.phase4Metrics.ObserveStopDrain(modeLabel, outcome, drainDur)
 	}
 
 	// MUST invoke RecordingIntegrityMarker BEFORE packets.CloseSession (Rv3-20, Rv3-29).
@@ -516,7 +522,7 @@ func (s *Service) reconcileRecovered(ctx context.Context, sessionID string) {
 	if err != nil || captureSession.Status != domain.SessionRunning {
 		return
 	}
-	connected := s.agents.ConnectedNodes()
+	connected := s.schedulableNodes()
 	var desired []domain.CaptureSource
 	for _, target := range captureSession.Targets {
 		if target.Interface != nil {
@@ -679,6 +685,55 @@ func (s *Service) AgentDisconnected(ctx context.Context, node string) {
 	}
 }
 
+// AgentDataDown marks all active sessions with sources on node as incomplete
+// with reason="data_stream_eof" (possible in-flight packet loss during transient
+// ConnectData EOF/reset) while keeping sessions RUNNING for seamless reattach (Rv3-16, Rv3-32b).
+func (s *Service) AgentDataDown(ctx context.Context, node string) {
+	s.mu.Lock()
+	var affected []string
+	for sid, rt := range s.runtime {
+		for _, src := range rt.sources {
+			if src.NodeName == node {
+				affected = append(affected, sid)
+				s.incomplete[sid] = mergeReason(s.incomplete[sid], "data_stream_eof")
+				break
+			}
+		}
+	}
+	s.mu.Unlock()
+	for _, sid := range affected {
+		s.markRecorderIncomplete(sid, "data_stream_eof")
+		if s.phase4Metrics != nil {
+			s.phase4Metrics.SessionDegraded("data_stream_eof")
+		}
+		if sess, err := s.repository.Get(ctx, sid); err == nil && sess.Status == domain.SessionRunning && sess.Message == "" {
+			sess.Message = "partial: data_stream_eof on " + node
+			_ = s.repository.Update(ctx, sess)
+		}
+	}
+}
+
+// AgentDataRecovered triggers recovery reconciliation when a node transitions
+// from CONTROL_ONLY_DEGRADED back to READY (Table 6.4.B).
+func (s *Service) AgentDataRecovered(ctx context.Context, node string) {
+	s.AgentConnected(ctx, node)
+}
+
+// SourceBarrier feeds trailing ConnectData SourceBarrier arrivals into the
+// session drainTracker (Rv3-19, Section 7.1).
+func (s *Service) SourceBarrier(_ context.Context, event ports.SourceBarrierEvent) {
+	if event.DroppedPackets > 0 {
+		s.recordIncomplete(event.SessionID, "agent_drop")
+		s.markRecorderIncomplete(event.SessionID, "agent_drop")
+	}
+	s.mu.Lock()
+	drain := s.drains[event.SessionID]
+	s.mu.Unlock()
+	if drain != nil {
+		drain.observeBarrier(event)
+	}
+}
+
 // CaptureStatus handles all Phase 4 lifecycle transitions (RUNNING, DEGRADED,
 // STOPPED, FAILED) and routes generation-checked drain completions (Rv3-26, Rv3-30).
 func (s *Service) CaptureStatus(ctx context.Context, event ports.CaptureStatusEvent) {
@@ -688,7 +743,11 @@ func (s *Service) CaptureStatus(ctx context.Context, event ports.CaptureStatusEv
 			if event.State == "STOPPED" {
 				kind = "stop"
 			}
-			s.phase4Metrics.ObserveCommandRoundtrip(kind, "combined", time.Since(startedAt))
+			modeLabel := streamModeCombined
+			if meta, ok := s.agents.(ports.AgentMetadataProvider); ok && meta.NodeStreamMode(event.Node) == streamModeSplit {
+				modeLabel = streamModeSplit
+			}
+			s.phase4Metrics.ObserveCommandRoundtrip(kind, modeLabel, time.Since(startedAt))
 		}
 	}
 
@@ -792,9 +851,16 @@ func (s *Service) resolveInitialSources(ctx context.Context, targets []domain.Ca
 	return result, nil
 }
 
+func (s *Service) schedulableNodes() []string {
+	if meta, ok := s.agents.(ports.AgentMetadataProvider); ok {
+		return meta.CaptureReadyNodes()
+	}
+	return s.agents.ConnectedNodes()
+}
+
 func (s *Service) startSource(ctx context.Context, session domain.Session, source domain.CaptureSource) (uint64, error) {
-	if !slices.Contains(s.agents.ConnectedNodes(), source.NodeName) {
-		return 0, fmt.Errorf("%w: agent %q is not connected", ports.ErrUnavailable, source.NodeName)
+	if !slices.Contains(s.schedulableNodes(), source.NodeName) {
+		return 0, fmt.Errorf("%w: agent %q is not ready for capture", ports.ErrUnavailable, source.NodeName)
 	}
 	filter := session.Filter
 	if source.TargetType == "workload" {

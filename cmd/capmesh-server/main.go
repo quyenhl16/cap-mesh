@@ -46,6 +46,7 @@ func main() {
 	rebatchMaxBytes := flag.Int("rebatch-max-bytes", 1024*1024, "maximum captured bytes per batch emitted after reorder")
 	rebatchMaxDelay := flag.Duration("rebatch-max-delay", 10*time.Millisecond, "maximum additional delay used to coalesce reordered packets")
 	packedTransportEnabled := flag.Bool("packed-transport", true, "enable packed transport protocol v2 for compatible agents")
+	splitStreamEnabled := flag.Bool("split-stream", false, "enable Phase 4B split control/data stream negotiation (Connect + ConnectData; requires replicas=1)")
 	token := flag.String("token", os.Getenv("CAPMESH_TOKEN"), "shared bearer token")
 	adminToken := flag.String("admin-token", os.Getenv("CAPMESH_ADMIN_TOKEN"), "bearer token allowed to create, view, and stop sessions")
 	viewerToken := flag.String("viewer-token", os.Getenv("CAPMESH_VIEWER_TOKEN"), "bearer token allowed to view sessions and packets")
@@ -70,6 +71,7 @@ func main() {
 		"CAPMESH_SERVER_REBATCH_MAX_BYTES":        "rebatch-max-bytes",
 		"CAPMESH_SERVER_REBATCH_MAX_DELAY":        "rebatch-max-delay",
 		"CAPMESH_SERVER_PACKED_TRANSPORT_ENABLED": "packed-transport",
+		"CAPMESH_SERVER_SPLIT_STREAM_ENABLED":     "split-stream",
 		"CAPMESH_SERVER_AGENT_HEARTBEAT_TIMEOUT":  "agent-heartbeat-timeout",
 		"CAPMESH_SERVER_STOP_DRAIN_TIMEOUT":       "stop-drain-timeout",
 		"CAPMESH_TLS_CERT":                        "tls-cert",
@@ -229,6 +231,20 @@ func main() {
 		logger.Warn("marking sessions after agent disconnect", "node", node)
 		sessions.AgentDisconnected(context.Background(), node)
 	})
+	agents.OnDataDown(func(node string) {
+		if ctx.Err() != nil {
+			return
+		}
+		logger.Warn("agent data stream dropped into DATA_DOWN", "node", node)
+		sessions.AgentDataDown(context.Background(), node)
+	})
+	agents.OnDataRecovered(func(node string) {
+		if ctx.Err() != nil {
+			return
+		}
+		logger.Info("agent data stream recovered from CONTROL_ONLY_DEGRADED", "node", node)
+		sessions.AgentDataRecovered(context.Background(), node)
+	})
 
 	auth := grpcserver.AuthConfig{SharedToken: *token, AdminToken: *adminToken, ViewerToken: *viewerToken, AgentToken: *agentToken}
 	if *token == "" && *adminToken == "" && *viewerToken == "" && *agentToken == "" {
@@ -265,9 +281,11 @@ func main() {
 	grpcServer := grpc.NewServer(options...)
 	agentServer := grpcserver.NewAgentServer(agents, packetService, logger)
 	agentServer.SetPackedTransportEnabled(*packedTransportEnabled)
+	agentServer.SetSplitStreamEnabled(*splitStreamEnabled)
 	agentServer.SetTransportLimits(serverTransportLimits)
 	agentServer.SetMetrics(serverMetrics)
 	agentServer.OnCaptureStatus(sessions.CaptureStatus)
+	agentServer.OnSourceBarrier(sessions.SourceBarrier)
 	capmeshv1.RegisterAgentServiceServer(grpcServer, agentServer)
 	captureServer := grpcserver.NewCaptureServer(sessions, packetService, logger)
 	captureServer.SetContinuousCapture(continuousCapture)

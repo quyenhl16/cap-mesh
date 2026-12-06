@@ -27,6 +27,7 @@ import (
 	"github.com/quyenhl16/cap-mesh/internal/adapter/observability"
 	appagent "github.com/quyenhl16/cap-mesh/internal/application/agent"
 	"github.com/quyenhl16/cap-mesh/internal/core/interfacealias"
+	"google.golang.org/grpc"
 )
 
 type interfaceMappings map[string]string
@@ -91,6 +92,11 @@ func main() {
 	batchMaxBytes := flag.Int("batch-max-bytes", 1024*1024, "maximum captured bytes per capture batch")
 	batchMaxDelay := flag.Duration("batch-max-delay", 10*time.Millisecond, "maximum time to build a capture batch")
 	transportProtocol := flag.String("transport-protocol", grpcapi.ProtocolAuto, "agent transport protocol: auto or v1")
+	streamMode := flag.String("stream-mode", grpcapi.StreamModeCombined, "agent stream mode: combined (default), auto, or split")
+	dataSeparateConn := flag.Bool("data-separate-conn", true, "dial a separate TCP/gRPC ClientConn for ConnectData in split mode (default true per Step 3 C1b gate; requires server replicas=1 in Phase 4)")
+	streamHandshakeTimeout := flag.Duration("stream-handshake-timeout", 5*time.Second, "maximum duration for AttachData -> DataAccepted handshake on ConnectData")
+	dataStallTimeout := flag.Duration("data-stall-timeout", 5*time.Second, "watchdog duration with zero Send progress before entering DATA_DOWN")
+	dataRecoveryTimeout := flag.Duration("data-recovery-timeout", 30*time.Second, "maximum cumulative duration in DATA_DOWN before failing active captures")
 	outboundQueueSize := flag.Int("outbound-queue-size", 256, "bounded outbound data batch queue size")
 	maxActiveCaptures := flag.Int("max-active-captures", grpcapi.DefaultMaxActiveCaptures, "maximum concurrent active captures across all sessions on this agent")
 	commandQueueSize := flag.Int("command-queue-size", 128, "asynchronous agent control command queue size")
@@ -122,6 +128,11 @@ func main() {
 		"CAPMESH_AGENT_BATCH_MAX_BYTES":           "batch-max-bytes",
 		"CAPMESH_AGENT_BATCH_MAX_DELAY":           "batch-max-delay",
 		"CAPMESH_AGENT_TRANSPORT_PROTOCOL":        "transport-protocol",
+		"CAPMESH_AGENT_STREAM_MODE":               "stream-mode",
+		"CAPMESH_AGENT_DATA_SEPARATE_CONN":        "data-separate-conn",
+		"CAPMESH_AGENT_STREAM_HANDSHAKE_TIMEOUT":  "stream-handshake-timeout",
+		"CAPMESH_AGENT_DATA_STALL_TIMEOUT":        "data-stall-timeout",
+		"CAPMESH_AGENT_DATA_RECOVERY_TIMEOUT":     "data-recovery-timeout",
 		"CAPMESH_AGENT_OUTBOUND_QUEUE_SIZE":       "outbound-queue-size",
 		"CAPMESH_AGENT_MAX_ACTIVE_CAPTURES":       "max-active-captures",
 		"CAPMESH_AGENT_COMMAND_QUEUE_SIZE":        "command-queue-size",
@@ -181,6 +192,18 @@ func main() {
 	if err != nil {
 		logger.Error("invalid agent transport protocol", "error", err)
 		os.Exit(2)
+	}
+	parsedStreamMode, err := grpcapi.ParseAgentStreamMode(*streamMode)
+	if err != nil {
+		logger.Error("invalid agent stream mode", "error", err)
+		os.Exit(2)
+	}
+	if *streamHandshakeTimeout <= 0 || *dataStallTimeout <= 0 || *dataRecoveryTimeout <= 0 {
+		logger.Error("split stream timeout flags must be positive")
+		os.Exit(2)
+	}
+	if parsedStreamMode != grpcapi.StreamModeCombined && *dataSeparateConn {
+		logger.Info("split data stream configured with separate ClientConn (Phase 4 requires capmesh-server replicas=1 when data_endpoint is empty)", "stream_mode", parsedStreamMode)
 	}
 	if *outboundQueueSize < 1 || *maxActiveCaptures < 1 || *commandQueueSize < 1 || *controlStatusQueueSize < 1 {
 		logger.Error("agent queue and capture limit flags must be positive")
@@ -289,14 +312,46 @@ func main() {
 		KeepaliveTimeout: 10 * time.Second,
 	}
 	for ctx.Err() == nil {
-		controlGenCtx, controlGenCancel := context.WithCancel(ctx)
+		controlGenCtx, controlGenCancel := context.WithCancel(context.Background())
+		stopWatch := make(chan struct{})
+		go func() {
+			select {
+			case <-ctx.Done():
+				// On SIGTERM, hold ConnectData open up to min(shutdownTimeout, STOP_DRAIN_TIMEOUT=5s)
+				// until in-flight SourceBarriers receive SourceBarrierAck (Rv3-19a).
+				if reporter.InflightBarriers() > 0 {
+					waitCtx, waitCancel := context.WithTimeout(context.Background(), 5*time.Second)
+					_ = reporter.WaitInflightBarriers(waitCtx)
+					waitCancel()
+				}
+				controlGenCancel()
+			case <-stopWatch:
+			}
+		}()
 		connection, err := grpcclient.Dial(config)
 		if err == nil {
 			transport := grpcclient.NewAgentTransport(connection, reporter, *token)
 			_ = transport.SetProtocolMode(parsedTransportProtocol)
+			_ = transport.SetStreamMode(parsedStreamMode)
 			transport.SetLimits(transportLimits)
 			transport.SetHeartbeatInterval(*heartbeatInterval)
 			transport.SetSenderStallTimeout(*senderStallTimeout)
+			transport.SetHandshakeTimeout(*streamHandshakeTimeout)
+			transport.SetDataStallTimeout(*dataStallTimeout)
+			transport.SetDataRecoveryTimeout(*dataRecoveryTimeout)
+			transport.OnDataRecoveryTimeout(func() {
+				logger.Warn("ConnectData recovery deadline expired; failing active captures while keeping Connect alive", "timeout", *dataRecoveryTimeout)
+				service.FailAllWithReason("data_recovery_timeout")
+			})
+			if *dataSeparateConn {
+				transport.SetDataDialer(func(_ context.Context, endpoint string) (*grpc.ClientConn, error) {
+					dataCfg := config
+					if endpoint != "" {
+						dataCfg.Address = endpoint
+					}
+					return grpcclient.Dial(dataCfg)
+				})
+			}
 			transport.SetMetrics(agentMetrics)
 			err = transport.Connect(controlGenCtx, *node, interfaces, func(command *capmeshv1.AgentCommand) error {
 				if start := command.GetStart(); start != nil {
@@ -317,6 +372,7 @@ func main() {
 			})
 			_ = connection.Close()
 		}
+		close(stopWatch)
 		controlGenCancel()
 		service.StopAll()
 		executor.Reset()
@@ -332,6 +388,9 @@ func main() {
 	}
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer shutdownCancel()
+	if reporter.InflightBarriers() > 0 {
+		_ = reporter.WaitInflightBarriers(shutdownCtx)
+	}
 	_ = metricsServer.Shutdown(shutdownCtx)
 	if pprofServer != nil {
 		_ = pprofServer.Shutdown(shutdownCtx)

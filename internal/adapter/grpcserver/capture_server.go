@@ -133,12 +133,16 @@ func (s *CaptureServer) ListAgents(context.Context, *capmeshv1.ListAgentsRequest
 	connected := s.agents.ConnectedAgents()
 	response := &capmeshv1.ListAgentsResponse{Agents: make([]*capmeshv1.AgentInfo, 0, len(connected))}
 	for _, agent := range connected {
+		statusText := agent.Status
+		if statusText == "" {
+			statusText = AgentStatusConnectedLegacy
+		}
 		response.Agents = append(response.Agents, &capmeshv1.AgentInfo{
 			NodeName:          agent.NodeName,
 			Interfaces:        agent.Interfaces,
 			ConnectedAtNs:     agent.ConnectedAt.UnixNano(),
 			LastSeenAtNs:      agent.LastSeenAt.UnixNano(),
-			Status:            "CONNECTED",
+			Status:            statusText,
 			ActiveCaptures:    agent.ActiveCaptures,
 			MaxActiveCaptures: agent.MaxActiveCaptures,
 		})
