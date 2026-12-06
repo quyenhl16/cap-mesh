@@ -33,6 +33,11 @@ type Server struct {
 	transportDecodeDuration   *prometheus.HistogramVec
 	transportEncodedBytes     *prometheus.HistogramVec
 	transportValidationErrors *prometheus.CounterVec
+	heartbeatExpirations      prometheus.Counter
+	fencedConnections         prometheus.Counter
+	commandRoundtrip          *prometheus.HistogramVec
+	stopDrainDuration         *prometheus.HistogramVec
+	sessionsDegraded          *prometheus.CounterVec
 	sampleEvery               uint64
 }
 
@@ -71,9 +76,14 @@ func NewServerWithSampling(registerer prometheus.Registerer, sampleEvery uint64)
 		transportDecodeDuration:   prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "capmesh_server_transport_decode_duration_seconds", Help: "Sampled time spent validating and decoding agent batches by protocol.", Buckets: prometheus.ExponentialBuckets(1e-6, 2, 18)}, []string{"protocol"}),
 		transportEncodedBytes:     prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "capmesh_server_transport_encoded_bytes", Help: "Sampled encoded AgentMessage byte size by transport protocol.", Buckets: prometheus.ExponentialBuckets(256, 2, 16)}, []string{"protocol"}),
 		transportValidationErrors: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "capmesh_server_transport_validation_errors_total", Help: "Agent transport validation errors by reason."}, []string{"reason"}),
+		heartbeatExpirations:      prometheus.NewCounter(prometheus.CounterOpts{Name: "capmesh_server_agent_heartbeat_expirations_total", Help: "Agent connections expired by the server heartbeat watchdog."}),
+		fencedConnections:         prometheus.NewCounter(prometheus.CounterOpts{Name: "capmesh_server_agent_fenced_connections_total", Help: "Superseded agent connections fenced by duplicate node registration."}),
+		commandRoundtrip:          prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "capmesh_server_command_roundtrip_seconds", Help: "Server-observed roundtrip time from dispatching Start/Stop to receiving RUNNING/STOPPED status.", Buckets: prometheus.ExponentialBuckets(100e-6, 2, 18)}, []string{"kind", "mode"}),
+		stopDrainDuration:         prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "capmesh_server_stop_drain_duration_seconds", Help: "Time spent waiting for parallel agent drain during StopSession.", Buckets: prometheus.ExponentialBuckets(100e-6, 2, 18)}, []string{"mode", "outcome"}),
+		sessionsDegraded:          prometheus.NewCounterVec(prometheus.CounterOpts{Name: "capmesh_server_sessions_degraded_total", Help: "Session degradation events marked incomplete by low-cardinality reason."}, []string{"reason"}),
 		sampleEvery:               sampleEvery,
 	}
-	registerer.MustRegister(m.received, m.emitted, m.batches, m.batchPackets, m.batchBytes, m.sequenceGapEvents, m.sequenceGapPackets, m.late, m.subscriberDrops, m.subscribers, m.reorderSize, m.reorderWait, m.fanoutDuration, m.fanoutDeliveries, m.queueUsage, m.rebatchPackets, m.rebatchBytes, m.rebatchAge, m.rebatchFlushes, m.transportConnections, m.transportSelections, m.transportBatches, m.transportPackets, m.transportDecodeDuration, m.transportEncodedBytes, m.transportValidationErrors)
+	registerer.MustRegister(m.received, m.emitted, m.batches, m.batchPackets, m.batchBytes, m.sequenceGapEvents, m.sequenceGapPackets, m.late, m.subscriberDrops, m.subscribers, m.reorderSize, m.reorderWait, m.fanoutDuration, m.fanoutDeliveries, m.queueUsage, m.rebatchPackets, m.rebatchBytes, m.rebatchAge, m.rebatchFlushes, m.transportConnections, m.transportSelections, m.transportBatches, m.transportPackets, m.transportDecodeDuration, m.transportEncodedBytes, m.transportValidationErrors, m.heartbeatExpirations, m.fencedConnections, m.commandRoundtrip, m.stopDrainDuration, m.sessionsDegraded)
 	return m
 }
 
@@ -132,6 +142,26 @@ func (m *Server) ObserveTransportBatch(protocol string, packets int, encodedByte
 
 func (m *Server) TransportValidationError(reason string) {
 	m.transportValidationErrors.WithLabelValues(reason).Inc()
+}
+
+func (m *Server) AgentHeartbeatExpired() {
+	m.heartbeatExpirations.Inc()
+}
+
+func (m *Server) AgentConnectionFenced() {
+	m.fencedConnections.Inc()
+}
+
+func (m *Server) ObserveCommandRoundtrip(kind, mode string, duration time.Duration) {
+	m.commandRoundtrip.WithLabelValues(kind, mode).Observe(duration.Seconds())
+}
+
+func (m *Server) ObserveStopDrain(mode, outcome string, duration time.Duration) {
+	m.stopDrainDuration.WithLabelValues(mode, outcome).Observe(duration.Seconds())
+}
+
+func (m *Server) SessionDegraded(reason string) {
+	m.sessionsDegraded.WithLabelValues(reason).Inc()
 }
 
 type Noop struct{}

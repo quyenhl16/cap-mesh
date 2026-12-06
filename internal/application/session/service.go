@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/quyenhl16/cap-mesh/internal/core/domain"
@@ -20,9 +21,18 @@ import (
 const (
 	defaultMaxPods           = 100
 	defaultReconcileInterval = 5 * time.Second
+	defaultStopDrainTimeout  = 5 * time.Second
+	defaultLegacyStopGrace   = 200 * time.Millisecond
 	maxTargetsPerSession     = 110
-	maxSourcesPerNode        = 50
+	maxSourcesPerNode        = 50 // per-session distribution cap; agent-wide cap is advertised via RegisterAgent.limits (Rv3-33)
 )
+
+// Phase4Metrics records low-cardinality server-side control/drain metrics.
+type Phase4Metrics interface {
+	ObserveCommandRoundtrip(kind, mode string, duration time.Duration)
+	ObserveStopDrain(mode, outcome string, duration time.Duration)
+	SessionDegraded(reason string)
+}
 
 type CreateInput struct {
 	Nodes            []string
@@ -41,8 +51,9 @@ type ListInput struct {
 }
 
 type runtimeSession struct {
-	cancel  context.CancelFunc
-	sources map[string]domain.CaptureSource
+	cancel     context.CancelFunc
+	sources    map[string]domain.CaptureSource
+	sourceGens map[string]uint64
 }
 
 type Service struct {
@@ -51,15 +62,53 @@ type Service struct {
 	packets           ports.PacketPublisher
 	recorder          ports.CaptureRecorder
 	resolver          ports.WorkloadResolver
+	phase4Metrics     Phase4Metrics
 	subscriberSize    int
 	reconcileInterval time.Duration
+	stopDrainTimeout  time.Duration
+	legacyStopGrace   time.Duration
 	now               func() time.Time
+	nextCaptureGen    atomic.Uint64
+	nextCommandSeq    atomic.Uint64
 	mu                sync.Mutex
 	runtime           map[string]*runtimeSession
+	drains            map[string]*sessionDrain
+	incomplete        map[string]string
+	cmdSentAt         map[string]time.Time
 }
 
 func NewService(repository ports.SessionRepository, agents ports.AgentCommander, packets ports.PacketPublisher, recorder ports.CaptureRecorder, subscriberSize int) *Service {
-	return &Service{repository: repository, agents: agents, packets: packets, recorder: recorder, subscriberSize: subscriberSize, reconcileInterval: defaultReconcileInterval, now: time.Now, runtime: make(map[string]*runtimeSession)}
+	return &Service{
+		repository:        repository,
+		agents:            agents,
+		packets:           packets,
+		recorder:          recorder,
+		subscriberSize:    subscriberSize,
+		reconcileInterval: defaultReconcileInterval,
+		stopDrainTimeout:  defaultStopDrainTimeout,
+		legacyStopGrace:   defaultLegacyStopGrace,
+		now:               time.Now,
+		runtime:           make(map[string]*runtimeSession),
+		drains:            make(map[string]*sessionDrain),
+		incomplete:        make(map[string]string),
+		cmdSentAt:         make(map[string]time.Time),
+	}
+}
+
+func (s *Service) SetStopDrainTimeout(timeout time.Duration) {
+	if timeout > 0 {
+		s.stopDrainTimeout = timeout
+	}
+}
+
+func (s *Service) SetLegacyStopGrace(grace time.Duration) {
+	if grace >= 0 {
+		s.legacyStopGrace = grace
+	}
+}
+
+func (s *Service) SetPhase4Metrics(m Phase4Metrics) {
+	s.phase4Metrics = m
 }
 
 func (s *Service) SetWorkloadResolver(resolver ports.WorkloadResolver, interval time.Duration) {
@@ -90,6 +139,9 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (domain.Session
 	connected := s.agents.ConnectedNodes()
 	sources, err := s.resolveInitialSources(ctx, targets, connected)
 	if err != nil {
+		return domain.Session{}, err
+	}
+	if err := s.checkNodeCaptureCapacity(sources); err != nil {
 		return domain.Session{}, err
 	}
 	now := s.now()
@@ -130,7 +182,11 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (domain.Session
 	}
 
 	runtimeCtx, cancel := context.WithCancel(context.Background())
-	runtime := &runtimeSession{cancel: cancel, sources: make(map[string]domain.CaptureSource)}
+	runtime := &runtimeSession{
+		cancel:     cancel,
+		sources:    make(map[string]domain.CaptureSource),
+		sourceGens: make(map[string]uint64),
+	}
 	s.mu.Lock()
 	s.runtime[session.ID] = runtime
 	s.mu.Unlock()
@@ -138,11 +194,12 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (domain.Session
 	started := 0
 	var failures []string
 	for _, source := range sources {
-		if err := s.startSource(ctx, session, source); err != nil {
+		gen, err := s.startSource(ctx, session, source)
+		if err != nil {
 			failures = append(failures, source.ID+": "+err.Error())
 			continue
 		}
-		s.setRuntimeSource(session.ID, source)
+		s.setRuntimeSource(session.ID, source, gen)
 		started++
 	}
 	hasFollower := hasFollowingWorkload(targets)
@@ -213,7 +270,11 @@ func (s *Service) Restore(ctx context.Context, persisted domain.Session) (domain
 	}
 	runtimeCtx, cancel := context.WithCancel(context.Background())
 	s.mu.Lock()
-	s.runtime[persisted.ID] = &runtimeSession{cancel: cancel, sources: make(map[string]domain.CaptureSource)}
+	s.runtime[persisted.ID] = &runtimeSession{
+		cancel:     cancel,
+		sources:    make(map[string]domain.CaptureSource),
+		sourceGens: make(map[string]uint64),
+	}
 	s.mu.Unlock()
 	_ = persisted.Transition(domain.SessionRunning)
 	if err := s.repository.Update(ctx, persisted); err != nil {
@@ -242,6 +303,19 @@ func (s *Service) Stop(ctx context.Context, id string) (domain.Session, error) {
 	if session.Status == domain.SessionStopped || session.Status == domain.SessionFailed {
 		return session, nil
 	}
+	if session.Status == domain.SessionStopping {
+		s.mu.Lock()
+		existing := s.drains[id]
+		s.mu.Unlock()
+		if existing != nil {
+			select {
+			case <-existing.done:
+			case <-ctx.Done():
+				return domain.Session{}, ctx.Err()
+			}
+		}
+		return s.repository.Get(ctx, id)
+	}
 	if err := s.setDesiredState(id, "STOPPED"); err != nil {
 		return domain.Session{}, fmt.Errorf("persist stopped state: %w", err)
 	}
@@ -250,22 +324,166 @@ func (s *Service) Stop(ctx context.Context, id string) (domain.Session, error) {
 	}
 	_ = s.repository.Update(ctx, session)
 
+	drain := newSessionDrain()
+	type stopTarget struct {
+		node       string
+		sourceID   string
+		captureGen uint64
+		commandID  string
+		supportsV1 bool
+	}
+	var targets []stopTarget
+	var touchedNodes []string
+	meta, hasMeta := s.agents.(ports.AgentMetadataProvider)
+
 	s.mu.Lock()
 	runtime := s.runtime[id]
 	delete(s.runtime, id)
-	s.mu.Unlock()
 	if runtime != nil {
-		runtime.cancel()
 		for _, source := range runtime.sources {
-			_ = s.agents.Send(ctx, source.NodeName, ports.AgentCommand{Kind: "stop", SessionID: session.ID, SourceID: source.ID})
+			gen := runtime.sourceGens[source.ID]
+			supports := hasMeta && meta.NodeHasFeature(source.NodeName, featureStopDrainV1)
+			cmdID := s.allocateCommandID()
+			s.cmdSentAt[cmdID] = time.Now()
+			targets = append(targets, stopTarget{
+				node:       source.NodeName,
+				sourceID:   source.ID,
+				captureGen: gen,
+				commandID:  cmdID,
+				supportsV1: supports,
+			})
+			touchedNodes = append(touchedNodes, source.NodeName)
+			if supports {
+				drain.addSource(source.NodeName, source.ID, gen)
+			} else {
+				drain.markLegacyPeer()
+			}
 		}
 	} else {
 		for _, node := range session.Nodes {
-			_ = s.agents.Send(ctx, node, ports.AgentCommand{Kind: "stop", SessionID: session.ID})
+			supports := hasMeta && meta.NodeHasFeature(node, featureStopDrainV1)
+			cmdID := s.allocateCommandID()
+			s.cmdSentAt[cmdID] = time.Now()
+			targets = append(targets, stopTarget{
+				node:       node,
+				sourceID:   "",
+				captureGen: 0,
+				commandID:  cmdID,
+				supportsV1: supports,
+			})
+			touchedNodes = append(touchedNodes, node)
+			if supports {
+				drain.addWildcardNode(node)
+			} else {
+				drain.markLegacyPeer()
+			}
 		}
 	}
+	s.drains[id] = drain
+	for _, n := range touchedNodes {
+		s.syncNodeActiveCapturesLocked(n)
+	}
+	s.mu.Unlock()
+
+	if runtime != nil {
+		runtime.cancel()
+	}
+
+	drainStarted := time.Now()
+	for _, t := range targets {
+		sendErr := s.agents.Send(ctx, t.node, ports.AgentCommand{
+			Kind:              "stop",
+			SessionID:         session.ID,
+			SourceID:          t.sourceID,
+			CommandID:         t.commandID,
+			CaptureGeneration: t.captureGen,
+		})
+		if sendErr != nil {
+			s.deleteCommandTimer(t.commandID)
+			if t.supportsV1 {
+				drain.markSendFailed(t.node, t.sourceID)
+			} else {
+				s.recordIncomplete(id, "stop_send_failed")
+			}
+		}
+	}
+
+	timedOut := false
+	needsWait := drain.finalizeRegistration()
+	_, hasLegacy, hadTargets, _, _, _ := drain.snapshot()
+	if needsWait {
+		drainTimeout := s.stopDrainTimeout
+		if drainTimeout <= 0 {
+			drainTimeout = defaultStopDrainTimeout
+		}
+		waitCtx, waitCancel := context.WithTimeout(ctx, drainTimeout)
+		select {
+		case <-drain.done:
+		case <-waitCtx.Done():
+			timedOut = true
+		}
+		waitCancel()
+	} else if hasLegacy && len(targets) > 0 && s.legacyStopGrace > 0 {
+		timer := time.NewTimer(s.legacyStopGrace)
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+		}
+	}
+	drainDur := time.Since(drainStarted)
+
+	drainReason, hasLegacy, hadTargets, sendFailed, aborted, remaining := drain.snapshot()
+	s.mu.Lock()
+	delete(s.drains, id)
+	priorReason := s.incomplete[id]
+	delete(s.incomplete, id)
+	for _, t := range targets {
+		delete(s.cmdSentAt, t.commandID)
+	}
+	s.mu.Unlock()
+
+	combinedReason := mergeReason(priorReason, drainReason)
+	if timedOut && remaining > 0 {
+		combinedReason = mergeReason(combinedReason, "drain_timeout")
+		if s.phase4Metrics != nil {
+			s.phase4Metrics.SessionDegraded("drain_timeout")
+		}
+	}
+
+	outcome := "complete"
+	switch {
+	case timedOut && remaining > 0:
+		outcome = "timeout"
+	case sendFailed:
+		outcome = "send_failed"
+	case aborted:
+		outcome = "aborted"
+	case hasLegacy && !hadTargets:
+		outcome = "legacy_no_drain"
+	}
+	if s.phase4Metrics != nil {
+		s.phase4Metrics.ObserveStopDrain("combined", outcome, drainDur)
+	}
+
+	// MUST invoke RecordingIntegrityMarker BEFORE packets.CloseSession (Rv3-20, Rv3-29).
+	if marker, ok := s.recorder.(ports.RecordingIntegrityMarker); ok {
+		if combinedReason != "" {
+			marker.MarkIncomplete(id, combinedReason)
+			marker.SetDrainVerified(id, false, combinedReason)
+		} else if hasLegacy {
+			// Legacy 0.3.3 peer: keep COMPLETED (no false PARTIAL), but mark drain_verified=false (Rv3-29).
+			marker.SetDrainVerified(id, false, "legacy_agent_no_drain")
+		} else {
+			marker.SetDrainVerified(id, true, "")
+		}
+	}
+
 	s.packets.CloseSession(id)
 	_ = session.Transition(domain.SessionStopped)
+	if combinedReason != "" && session.Message == "" {
+		session.Message = "partial: " + combinedReason
+	}
 	if err := s.repository.Update(ctx, session); err != nil {
 		return domain.Session{}, err
 	}
@@ -333,8 +551,11 @@ func (s *Service) reconcileRecovered(ctx context.Context, sessionID string) {
 		if s.hasRuntimeSource(sessionID, source.ID) {
 			continue
 		}
-		if err := s.startSource(ctx, captureSession, source); err == nil {
-			s.setRuntimeSource(sessionID, source)
+		if s.checkNodeCaptureCapacity([]domain.CaptureSource{source}) != nil {
+			continue
+		}
+		if gen, err := s.startSource(ctx, captureSession, source); err == nil {
+			s.setRuntimeSource(sessionID, source, gen)
 		}
 	}
 	s.updateSessionNodes(ctx, sessionID)
@@ -402,14 +623,28 @@ func (s *Service) List(ctx context.Context, input ListInput) ([]domain.Session, 
 
 func (s *Service) AgentDisconnected(ctx context.Context, node string) {
 	s.mu.Lock()
-	for _, runtime := range s.runtime {
+	for sid, runtime := range s.runtime {
+		removedAny := false
 		for sourceID, source := range runtime.sources {
 			if source.NodeName == node {
 				delete(runtime.sources, sourceID)
+				delete(runtime.sourceGens, sourceID)
+				removedAny = true
 			}
 		}
+		if removedAny {
+			s.incomplete[sid] = mergeReason(s.incomplete[sid], "agent_disconnect")
+		}
 	}
+	drains := make([]*sessionDrain, 0, len(s.drains))
+	for _, d := range s.drains {
+		drains = append(drains, d)
+	}
+	s.syncNodeActiveCapturesLocked(node)
 	s.mu.Unlock()
+	for _, d := range drains {
+		d.markNodeDisconnected(node)
+	}
 	sessions, err := s.repository.List(ctx)
 	if err != nil {
 		return
@@ -417,6 +652,10 @@ func (s *Service) AgentDisconnected(ctx context.Context, node string) {
 	for _, captureSession := range sessions {
 		if captureSession.Status != domain.SessionRunning || !slices.Contains(captureSession.Nodes, node) {
 			continue
+		}
+		s.markRecorderIncomplete(captureSession.ID, "agent_disconnect")
+		if s.phase4Metrics != nil {
+			s.phase4Metrics.SessionDegraded("agent_disconnect")
 		}
 		captureSession.Message = "partial: agent disconnected: " + node
 		connected := s.agents.ConnectedNodes()
@@ -440,30 +679,63 @@ func (s *Service) AgentDisconnected(ctx context.Context, node string) {
 	}
 }
 
-func (s *Service) CaptureStatus(ctx context.Context, node, sessionID, sourceID, state, message string) {
-	if state != "FAILED" || sourceID == "" {
+// CaptureStatus handles all Phase 4 lifecycle transitions (RUNNING, DEGRADED,
+// STOPPED, FAILED) and routes generation-checked drain completions (Rv3-26, Rv3-30).
+func (s *Service) CaptureStatus(ctx context.Context, event ports.CaptureStatusEvent) {
+	if event.CommandID != "" && (event.State == "RUNNING" || event.State == "STOPPED") {
+		if startedAt, ok := s.popCommandTimer(event.CommandID); ok && s.phase4Metrics != nil {
+			kind := "start"
+			if event.State == "STOPPED" {
+				kind = "stop"
+			}
+			s.phase4Metrics.ObserveCommandRoundtrip(kind, "combined", time.Since(startedAt))
+		}
+	}
+
+	s.mu.Lock()
+	drain := s.drains[event.SessionID]
+	s.mu.Unlock()
+	if drain != nil {
+		drain.observeStatus(event)
+	}
+
+	if event.DroppedPackets > 0 || event.State == "DEGRADED" {
+		s.recordIncomplete(event.SessionID, "agent_drop")
+		s.markRecorderIncomplete(event.SessionID, "agent_drop")
+		if event.State == "DEGRADED" {
+			if s.phase4Metrics != nil {
+				s.phase4Metrics.SessionDegraded("agent_drop")
+			}
+			if sess, err := s.repository.Get(ctx, event.SessionID); err == nil && sess.Status == domain.SessionRunning {
+				sess.Message = fmt.Sprintf("partial: agent %s dropped %d packets on %s", event.Node, event.DroppedPackets, event.SourceID)
+				_ = s.repository.Update(ctx, sess)
+			}
+			return
+		}
+	}
+
+	if event.State != "FAILED" || event.SourceID == "" {
 		return
 	}
-	s.deleteRuntimeSource(sessionID, sourceID)
-	session, err := s.repository.Get(ctx, sessionID)
+	if !s.deleteRuntimeSourceIfGen(event.SessionID, event.SourceID, event.CaptureGeneration) {
+		return
+	}
+	s.recordIncomplete(event.SessionID, "source_failed")
+	s.markRecorderIncomplete(event.SessionID, "source_failed")
+	session, err := s.repository.Get(ctx, event.SessionID)
 	if err != nil || session.Status != domain.SessionRunning {
 		return
 	}
-	session.Message = "partial: source " + sourceID + " on " + node + " failed: " + message
-	if s.runtimeSourceCount(sessionID) == 0 && !hasFollowingWorkload(session.Targets) {
+	session.Message = "partial: source " + event.SourceID + " on " + event.Node + " failed: " + event.Error
+	if s.runtimeSourceCount(event.SessionID) == 0 && !hasFollowingWorkload(session.Targets) {
 		_ = session.Transition(domain.SessionFailed)
-		session.Message = "all capture sources failed: " + message
-		s.packets.CloseSession(sessionID)
-		_ = s.setDesiredState(sessionID, "STOPPED")
-		s.mu.Lock()
-		if runtime := s.runtime[sessionID]; runtime != nil {
-			runtime.cancel()
-			delete(s.runtime, sessionID)
-		}
-		s.mu.Unlock()
+		session.Message = "all capture sources failed: " + event.Error
+		s.packets.CloseSession(event.SessionID)
+		_ = s.setDesiredState(event.SessionID, "STOPPED")
+		s.removeRuntime(event.SessionID)
 	}
 	_ = s.repository.Update(ctx, session)
-	s.updateSessionNodes(ctx, sessionID)
+	s.updateSessionNodes(ctx, event.SessionID)
 }
 
 func (s *Service) runtimeSourceCount(sessionID string) int {
@@ -520,19 +792,39 @@ func (s *Service) resolveInitialSources(ctx context.Context, targets []domain.Ca
 	return result, nil
 }
 
-func (s *Service) startSource(ctx context.Context, session domain.Session, source domain.CaptureSource) error {
+func (s *Service) startSource(ctx context.Context, session domain.Session, source domain.CaptureSource) (uint64, error) {
 	if !slices.Contains(s.agents.ConnectedNodes(), source.NodeName) {
-		return fmt.Errorf("%w: agent %q is not connected", ports.ErrUnavailable, source.NodeName)
+		return 0, fmt.Errorf("%w: agent %q is not connected", ports.ErrUnavailable, source.NodeName)
 	}
 	filter := session.Filter
 	if source.TargetType == "workload" {
 		target := findTarget(session.Targets, source.TargetID)
 		if target == nil || target.Workload == nil {
-			return fmt.Errorf("workload target %q not found", source.TargetID)
+			return 0, fmt.Errorf("workload target %q not found", source.TargetID)
 		}
 		filter = workloadFilter(target.Workload.Direction, source.PodIP, filter)
 	}
-	return s.agents.Send(ctx, source.NodeName, ports.AgentCommand{Kind: "start", SessionID: session.ID, SourceID: source.ID, LogicalInterface: source.LogicalInterface, Filter: filter, Snaplen: session.Snaplen, Source: source})
+	gen := s.nextCaptureGen.Add(1)
+	cmdID := s.allocateCommandID()
+	s.mu.Lock()
+	s.cmdSentAt[cmdID] = time.Now()
+	s.mu.Unlock()
+	err := s.agents.Send(ctx, source.NodeName, ports.AgentCommand{
+		Kind:              "start",
+		SessionID:         session.ID,
+		SourceID:          source.ID,
+		LogicalInterface:  source.LogicalInterface,
+		Filter:            filter,
+		Snaplen:           session.Snaplen,
+		Source:            source,
+		CommandID:         cmdID,
+		CaptureGeneration: gen,
+	})
+	if err != nil {
+		s.deleteCommandTimer(cmdID)
+		return 0, err
+	}
+	return gen, nil
 }
 
 func (s *Service) reconcileLoop(ctx context.Context, sessionID string) {
@@ -577,12 +869,22 @@ func (s *Service) reconcile(ctx context.Context, sessionID string) {
 				delete(desired, id)
 				continue
 			}
-			_ = s.agents.Send(ctx, source.NodeName, ports.AgentCommand{Kind: "stop", SessionID: sessionID, SourceID: source.ID})
+			gen := s.runtimeSourceGen(sessionID, source.ID)
+			_ = s.agents.Send(ctx, source.NodeName, ports.AgentCommand{
+				Kind:              "stop",
+				SessionID:         sessionID,
+				SourceID:          source.ID,
+				CommandID:         s.allocateCommandID(),
+				CaptureGeneration: gen,
+			})
 			s.deleteRuntimeSource(sessionID, source.ID)
 		}
 		for _, source := range desired {
-			if err := s.startSource(ctx, session, source); err == nil {
-				s.setRuntimeSource(sessionID, source)
+			if s.checkNodeCaptureCapacity([]domain.CaptureSource{source}) != nil {
+				continue
+			}
+			if gen, err := s.startSource(ctx, session, source); err == nil {
+				s.setRuntimeSource(sessionID, source, gen)
 			}
 		}
 	}
@@ -631,26 +933,151 @@ func (s *Service) runtimeSources(sessionID, targetID string) map[string]domain.C
 	return out
 }
 
-func (s *Service) setRuntimeSource(sessionID string, source domain.CaptureSource) {
+func (s *Service) setRuntimeSource(sessionID string, source domain.CaptureSource, captureGen uint64) {
 	s.mu.Lock()
 	if runtime := s.runtime[sessionID]; runtime != nil {
 		runtime.sources[source.ID] = source
+		if runtime.sourceGens == nil {
+			runtime.sourceGens = make(map[string]uint64)
+		}
+		runtime.sourceGens[source.ID] = captureGen
+		s.syncNodeActiveCapturesLocked(source.NodeName)
 	}
 	s.mu.Unlock()
 }
 
-func (s *Service) deleteRuntimeSource(sessionID, sourceID string) {
+func (s *Service) runtimeSourceGen(sessionID, sourceID string) uint64 {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if runtime := s.runtime[sessionID]; runtime != nil {
-		delete(runtime.sources, sourceID)
+		return runtime.sourceGens[sourceID]
 	}
-	s.mu.Unlock()
+	return 0
+}
+
+func (s *Service) deleteRuntimeSource(sessionID, sourceID string) {
+	_ = s.deleteRuntimeSourceIfGen(sessionID, sourceID, 0)
+}
+
+func (s *Service) deleteRuntimeSourceIfGen(sessionID, sourceID string, captureGen uint64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	runtime := s.runtime[sessionID]
+	if runtime == nil {
+		return true
+	}
+	src, exists := runtime.sources[sourceID]
+	if !exists {
+		return captureGen == 0
+	}
+	if curGen := runtime.sourceGens[sourceID]; captureGen > 0 && curGen > 0 && captureGen != curGen {
+		return false
+	}
+	delete(runtime.sources, sourceID)
+	delete(runtime.sourceGens, sourceID)
+	s.syncNodeActiveCapturesLocked(src.NodeName)
+	return true
 }
 
 func (s *Service) removeRuntime(sessionID string) {
 	s.mu.Lock()
+	runtime := s.runtime[sessionID]
 	delete(s.runtime, sessionID)
+	var nodes []string
+	if runtime != nil {
+		runtime.cancel()
+		for _, src := range runtime.sources {
+			nodes = append(nodes, src.NodeName)
+		}
+	}
+	for _, n := range nodes {
+		s.syncNodeActiveCapturesLocked(n)
+	}
 	s.mu.Unlock()
+}
+
+func (s *Service) checkNodeCaptureCapacity(newSources []domain.CaptureSource) error {
+	meta, ok := s.agents.(ports.AgentMetadataProvider)
+	if !ok || len(newSources) == 0 {
+		return nil
+	}
+	adding := make(map[string]int)
+	for _, src := range newSources {
+		if src.NodeName != "" {
+			adding[src.NodeName]++
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for node, addCount := range adding {
+		limit := meta.NodeMaxActiveCaptures(node)
+		if limit == 0 {
+			continue
+		}
+		active := s.countActiveSourcesOnNodeLocked(node)
+		if active+addCount > int(limit) {
+			return fmt.Errorf("%w: node %q has %d active captures, adding %d exceeds agent limit %d", ports.ErrAgentCaptureLimit, node, active, addCount, limit)
+		}
+	}
+	return nil
+}
+
+func (s *Service) countActiveSourcesOnNodeLocked(node string) int {
+	total := 0
+	for _, rt := range s.runtime {
+		for _, src := range rt.sources {
+			if src.NodeName == node {
+				total++
+			}
+		}
+	}
+	return total
+}
+
+func (s *Service) syncNodeActiveCapturesLocked(node string) {
+	if node == "" {
+		return
+	}
+	meta, ok := s.agents.(ports.AgentMetadataProvider)
+	if !ok {
+		return
+	}
+	meta.SetNodeActiveCaptures(node, uint32(s.countActiveSourcesOnNodeLocked(node)))
+}
+
+func (s *Service) allocateCommandID() string {
+	return fmt.Sprintf("cmd-%d", s.nextCommandSeq.Add(1))
+}
+
+func (s *Service) popCommandTimer(commandID string) (time.Time, bool) {
+	s.mu.Lock()
+	t, ok := s.cmdSentAt[commandID]
+	if ok {
+		delete(s.cmdSentAt, commandID)
+	}
+	s.mu.Unlock()
+	return t, ok
+}
+
+func (s *Service) deleteCommandTimer(commandID string) {
+	s.mu.Lock()
+	delete(s.cmdSentAt, commandID)
+	s.mu.Unlock()
+}
+
+func (s *Service) recordIncomplete(sessionID, reason string) {
+	if sessionID == "" || reason == "" {
+		return
+	}
+	s.mu.Lock()
+	s.incomplete[sessionID] = mergeReason(s.incomplete[sessionID], reason)
+	s.mu.Unlock()
+}
+
+func (s *Service) markRecorderIncomplete(sessionID, reason string) {
+	if marker, ok := s.recorder.(ports.RecordingIntegrityMarker); ok && sessionID != "" {
+		marker.MarkIncomplete(sessionID, reason)
+	}
 }
 
 func (s *Service) updateSessionNodes(ctx context.Context, sessionID string) {

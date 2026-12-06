@@ -53,6 +53,13 @@ type Agent struct {
 	transportDroppedBatches *prometheus.CounterVec
 	transportDroppedPackets *prometheus.CounterVec
 	transportSourceFailures prometheus.Counter
+	streamState             *prometheus.GaugeVec
+	heartbeatRTT            *prometheus.HistogramVec
+	activeCaptures          prometheus.Gauge
+	commandQueueDepth       prometheus.Gauge
+	commandExecDuration     *prometheus.HistogramVec
+	controlStatusCoalesced  prometheus.Counter
+	outboundDropsByReason   *prometheus.CounterVec
 }
 
 func NewAgent(registerer prometheus.Registerer, inner ports.AgentReporter) *Agent {
@@ -99,8 +106,15 @@ func NewAgent(registerer prometheus.Registerer, inner ports.AgentReporter) *Agen
 		transportDroppedBatches: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "capmesh_agent_transport_dropped_batches_total", Help: "Agent packet batches dropped or uncertain due to transport errors by reason."}, []string{"reason"}),
 		transportDroppedPackets: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "capmesh_agent_transport_dropped_packets_total", Help: "Agent packets dropped or uncertain due to transport errors by reason."}, []string{"reason"}),
 		transportSourceFailures: prometheus.NewCounter(prometheus.CounterOpts{Name: "capmesh_agent_transport_source_failures_total", Help: "Capture sources failed due to local sender encoding or limit errors."}),
+		streamState:             prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "capmesh_agent_stream_state", Help: "Active agent gRPC stream state (1=up, 0=down)."}, []string{"stream", "mode"}),
+		heartbeatRTT:            prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "capmesh_agent_heartbeat_rtt_seconds", Help: "Monotonic agent heartbeat round-trip latency measured via HeartbeatAck.", Buckets: prometheus.ExponentialBuckets(100e-6, 2, 18)}, []string{"mode"}),
+		activeCaptures:          prometheus.NewGauge(prometheus.GaugeOpts{Name: "capmesh_agent_active_captures", Help: "Current number of active captures holding marker slots on this agent."}),
+		commandQueueDepth:       prometheus.NewGauge(prometheus.GaugeOpts{Name: "capmesh_agent_command_queue_depth", Help: "Pending control commands queued in the asynchronous agent executor."}),
+		commandExecDuration:     prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "capmesh_agent_command_exec_duration_seconds", Help: "Duration of asynchronous Start/Stop command execution on the agent.", Buckets: prometheus.ExponentialBuckets(100e-6, 2, 18)}, []string{"kind"}),
+		controlStatusCoalesced:  prometheus.NewCounter(prometheus.CounterOpts{Name: "capmesh_agent_control_status_coalesced_total", Help: "Control status messages coalesced via statusWake while r.statuses was full."}),
+		outboundDropsByReason:   prometheus.NewCounterVec(prometheus.CounterOpts{Name: "capmesh_agent_outbound_drops_by_reason_total", Help: "Outbound packets dropped on the agent by low-cardinality reason."}, []string{"reason"}),
 	}
-	registerer.MustRegister(a.captured, a.dropped, a.captureErrors, a.captureQueueDepth, a.captureQueueCap, a.sent, a.batches, a.batchPackets, a.batchBytes, a.batchAge, a.batchFlushes, a.streamErrors, a.streamReconnects, a.transportDuration, a.transportMessages, a.capturedBytes, a.outboundQueueDepth, a.outboundQueueCap, a.outboundOverflows, a.outboundDropped, a.outboundDisconnects, a.captureEngines, a.captureFallbacks, a.afpacketPackets, a.afpacketDrops, a.afpacketFreezes, a.afpacketPolls, a.afpacketRingBytes, a.afpacketActiveRings, a.dumpcapChildCPU, a.dumpcapActive, a.transportProtocol, a.transportSelections, a.transportBatches, a.transportPackets, a.transportPackDuration, a.transportEncodedBytes, a.transportErrors, a.transportDroppedBatches, a.transportDroppedPackets, a.transportSourceFailures)
+	registerer.MustRegister(a.captured, a.dropped, a.captureErrors, a.captureQueueDepth, a.captureQueueCap, a.sent, a.batches, a.batchPackets, a.batchBytes, a.batchAge, a.batchFlushes, a.streamErrors, a.streamReconnects, a.transportDuration, a.transportMessages, a.capturedBytes, a.outboundQueueDepth, a.outboundQueueCap, a.outboundOverflows, a.outboundDropped, a.outboundDisconnects, a.captureEngines, a.captureFallbacks, a.afpacketPackets, a.afpacketDrops, a.afpacketFreezes, a.afpacketPolls, a.afpacketRingBytes, a.afpacketActiveRings, a.dumpcapChildCPU, a.dumpcapActive, a.transportProtocol, a.transportSelections, a.transportBatches, a.transportPackets, a.transportPackDuration, a.transportEncodedBytes, a.transportErrors, a.transportDroppedBatches, a.transportDroppedPackets, a.transportSourceFailures, a.streamState, a.heartbeatRTT, a.activeCaptures, a.commandQueueDepth, a.commandExecDuration, a.controlStatusCoalesced, a.outboundDropsByReason)
 	return a
 }
 
@@ -118,6 +132,11 @@ func (a *Agent) ObserveBatch(packets, bytes int, age time.Duration, reason strin
 
 func (a *Agent) SendBatch(ctx context.Context, batch domain.PacketBatch) error {
 	err := a.inner.SendBatch(ctx, batch)
+	if errors.Is(err, ports.ErrBatchDropped) {
+		a.outboundOverflows.Inc()
+		a.outboundDropped.Add(float64(len(batch.Packets)))
+		return err
+	}
 	if errors.Is(err, ports.ErrQueueFull) {
 		a.outboundOverflows.Inc()
 		a.outboundDropped.Add(float64(len(batch.Packets)))
@@ -139,6 +158,93 @@ func (a *Agent) SendStatus(ctx context.Context, sessionID, sourceID, state, mess
 		a.transportErrors.WithLabelValues("status_send", "send_failed").Inc()
 	}
 	return err
+}
+
+func (a *Agent) AcquireMarkerSlot() bool {
+	if lc, ok := a.inner.(ports.AgentLifecycleReporter); ok {
+		return lc.AcquireMarkerSlot()
+	}
+	return true
+}
+
+func (a *Agent) ReleaseMarkerSlot() {
+	if lc, ok := a.inner.(ports.AgentLifecycleReporter); ok {
+		lc.ReleaseMarkerSlot()
+	}
+}
+
+func (a *Agent) WatchSourceGeneration(sessionID, sourceID string, captureGen uint64) (uint64, <-chan error, func()) {
+	if lc, ok := a.inner.(ports.AgentLifecycleReporter); ok {
+		return lc.WatchSourceGeneration(sessionID, sourceID, captureGen)
+	}
+	return a.WatchSourceErrors(sessionID, sourceID)
+}
+
+func (a *Agent) SendStatusEvent(ctx context.Context, event ports.CaptureStatusEvent) error {
+	if lc, ok := a.inner.(ports.AgentLifecycleReporter); ok {
+		err := lc.SendStatusEvent(ctx, event)
+		if err != nil {
+			a.streamErrors.Inc()
+			a.transportErrors.WithLabelValues("status_send", "send_failed").Inc()
+		}
+		return err
+	}
+	return a.SendStatus(ctx, event.SessionID, event.SourceID, event.State, event.Error)
+}
+
+func (a *Agent) EnqueueDrainMarker(event ports.CaptureStatusEvent) bool {
+	if lc, ok := a.inner.(ports.AgentLifecycleReporter); ok {
+		return lc.EnqueueDrainMarker(event)
+	}
+	_ = a.SendStatus(context.Background(), event.SessionID, event.SourceID, event.State, event.Error)
+	return true
+}
+
+func (a *Agent) SourceDroppedPackets(sessionID, sourceID string, captureGen uint64) uint64 {
+	if lc, ok := a.inner.(ports.AgentLifecycleReporter); ok {
+		return lc.SourceDroppedPackets(sessionID, sourceID, captureGen)
+	}
+	return 0
+}
+
+func (a *Agent) ClearSourceState(sessionID, sourceID string, captureGen uint64) {
+	if lc, ok := a.inner.(ports.AgentLifecycleReporter); ok {
+		lc.ClearSourceState(sessionID, sourceID, captureGen)
+	}
+}
+
+func (a *Agent) ObserveStreamState(stream, mode string, up bool) {
+	val := 0.0
+	if up {
+		val = 1.0
+	}
+	a.streamState.WithLabelValues(stream, mode).Set(val)
+}
+
+func (a *Agent) ObserveHeartbeatRTT(mode string, rtt time.Duration) {
+	a.heartbeatRTT.WithLabelValues(mode).Observe(rtt.Seconds())
+}
+
+func (a *Agent) ObserveActiveCaptures(count int) {
+	a.activeCaptures.Set(float64(count))
+}
+
+func (a *Agent) ObserveCommandQueueDepth(depth int) {
+	a.commandQueueDepth.Set(float64(depth))
+}
+
+func (a *Agent) ObserveCommandExecDuration(kind string, duration time.Duration) {
+	a.commandExecDuration.WithLabelValues(kind).Observe(duration.Seconds())
+}
+
+func (a *Agent) ObserveControlStatusCoalesced() {
+	a.controlStatusCoalesced.Inc()
+}
+
+func (a *Agent) ObserveOutboundDropByReason(reason string, packets int) {
+	if packets > 0 {
+		a.outboundDropsByReason.WithLabelValues(reason).Add(float64(packets))
+	}
 }
 
 func (a *Agent) WatchSourceErrors(sessionID, sourceID string) (uint64, <-chan error, func()) {

@@ -312,7 +312,7 @@ func TestFailedSourceIsRemovedSoReconcileCanRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service.CaptureStatus(context.Background(), "worker-1", captureSession.ID, source.ID, "FAILED", "route unavailable")
+	service.CaptureStatus(context.Background(), ports.CaptureStatusEvent{Node: "worker-1", SessionID: captureSession.ID, SourceID: source.ID, State: "FAILED", Error: "route unavailable"})
 	service.reconcile(context.Background(), captureSession.ID)
 	if len(agents.commands) != 2 || agents.commands[1].Kind != "start" || agents.commands[1].SourceID != source.ID {
 		t.Fatalf("expected failed source to be retried: %#v", agents.commands)

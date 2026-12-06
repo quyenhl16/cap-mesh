@@ -62,6 +62,19 @@ func TestAgentMetricsCountDroppedBatchWhenOutboundQueueIsFull(t *testing.T) {
 	assertMetricValue(t, registry, "capmesh_agent_batches_sent_total", 0)
 }
 
+func TestAgentMetricsPropagatesErrBatchDroppedWithoutStreamError(t *testing.T) {
+	registry := prometheus.NewRegistry()
+	metrics := NewAgent(registry, &droppedReporter{})
+	batch := domain.PacketBatch{Packets: []domain.Packet{{}, {}}}
+	err := metrics.SendBatch(context.Background(), batch)
+	if !errors.Is(err, ports.ErrBatchDropped) {
+		t.Fatalf("error = %v, want %v", err, ports.ErrBatchDropped)
+	}
+	assertMetricValue(t, registry, "capmesh_agent_outbound_queue_overflows_total", 1)
+	assertMetricValue(t, registry, "capmesh_agent_outbound_dropped_packets_total", 2)
+	assertMetricValue(t, registry, "capmesh_agent_stream_errors_total", 0)
+}
+
 func TestAgentMetricsExposeAFPacketSignals(t *testing.T) {
 	registry := prometheus.NewRegistry()
 	metrics := NewAgent(registry, &stubReporter{})
@@ -116,6 +129,15 @@ type fullReporter struct{}
 
 func (*fullReporter) SendBatch(context.Context, domain.PacketBatch) error { return ports.ErrQueueFull }
 func (*fullReporter) SendStatus(context.Context, string, string, string, string) error {
+	return nil
+}
+
+type droppedReporter struct{}
+
+func (*droppedReporter) SendBatch(context.Context, domain.PacketBatch) error {
+	return ports.ErrBatchDropped
+}
+func (*droppedReporter) SendStatus(context.Context, string, string, string, string) error {
 	return nil
 }
 

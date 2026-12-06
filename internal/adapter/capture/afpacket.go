@@ -173,3 +173,26 @@ func validateCaptureRequest(request ports.CaptureRequest) error {
 	}
 	return nil
 }
+
+// shouldFinishAFPacketDrainOnTimeout enforces the TPACKET_V3 block-retirement
+// invariant (Rv3-34): when PollTimeout < BlockTimeout, an early ErrTimeout can
+// arrive before the kernel retires a partially filled block containing packets
+// captured at or before stopTs. Only treat ErrTimeout as an empty ring once
+// now - stopTs >= BlockTimeout + PollTimeout.
+func shouldFinishAFPacketDrainOnTimeout(stopTs, now time.Time, blockTimeout, pollTimeout time.Duration) bool {
+	if stopTs.IsZero() {
+		return false
+	}
+	return now.Sub(stopTs) >= blockTimeout+pollTimeout
+}
+
+// isPacketAfterStopCutoff compares a packet timestamp against stopTsUnixNano
+// using UnixNano wall time (CLOCK_REALTIME). This applies to Linux kernel
+// software timestamps (default gopacket/afpacket behavior); NIC hardware
+// timestamping (SOF_TIMESTAMPING_RAW_HARDWARE) is out of scope for Phase 4.
+func isPacketAfterStopCutoff(packetTimestamp time.Time, stopTsUnixNano int64) bool {
+	if stopTsUnixNano <= 0 || packetTimestamp.IsZero() {
+		return false
+	}
+	return packetTimestamp.UnixNano() > stopTsUnixNano
+}

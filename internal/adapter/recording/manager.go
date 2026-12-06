@@ -77,6 +77,8 @@ type metadata struct {
 	PacketCount      uint64                 `json:"packet_count"`
 	CapturedBytes    uint64                 `json:"captured_bytes"`
 	Truncated        bool                   `json:"truncated"`
+	DrainVerified    bool                   `json:"drain_verified"`
+	DrainNote        string                 `json:"drain_note,omitempty"`
 	Error            string                 `json:"error,omitempty"`
 	Rolling          bool                   `json:"rolling,omitempty"`
 	RunID            string                 `json:"run_id,omitempty"`
@@ -113,10 +115,17 @@ type sessionRecorder struct {
 	runID        string
 	retainedSize atomic.Int64
 	segmentCount atomic.Int64
-	finalStatus  string
-	finalError   string
-	queueDepth   int
+	finalStatus      string
+	finalError       string
+	queueDepth       int
+	integrityMu      sync.Mutex
+	incomplete       bool
+	incompleteReason string
+	drainVerified    bool
+	drainNote        string
 }
+
+var _ ports.RecordingIntegrityMarker = (*Manager)(nil)
 
 type countingWriter struct {
 	file *os.File
@@ -226,6 +235,42 @@ func (m *Manager) OnComplete(handler func(string, string, string)) {
 	m.mu.Lock()
 	m.onComplete = handler
 	m.mu.Unlock()
+}
+
+// MarkIncomplete marks an active session recording as PARTIAL/truncated before
+// PacketPublisher.CloseSession triggers recorder finalization (Rv3-20).
+func (m *Manager) MarkIncomplete(sessionID, reason string) {
+	m.mu.Lock()
+	recorder := m.active[sessionID]
+	m.mu.Unlock()
+	if recorder == nil {
+		return
+	}
+	recorder.integrityMu.Lock()
+	recorder.incomplete = true
+	if reason != "" {
+		if recorder.incompleteReason == "" {
+			recorder.incompleteReason = reason
+		} else if !strings.Contains(recorder.incompleteReason, reason) {
+			recorder.incompleteReason += "; " + reason
+		}
+	}
+	recorder.integrityMu.Unlock()
+}
+
+// SetDrainVerified records whether every source in the session completed the
+// Phase 4 stop-drain barrier cleanly without relying on legacy grace (Rv3-29).
+func (m *Manager) SetDrainVerified(sessionID string, verified bool, note string) {
+	m.mu.Lock()
+	recorder := m.active[sessionID]
+	m.mu.Unlock()
+	if recorder == nil {
+		return
+	}
+	recorder.integrityMu.Lock()
+	recorder.drainVerified = verified
+	recorder.drainNote = note
+	recorder.integrityMu.Unlock()
 }
 
 func (m *Manager) Usage(sessionID string) (domain.RecordingUsage, bool) {
@@ -443,8 +488,22 @@ func (r *sessionRecorder) run() {
 					default:
 					}
 				}
+				r.integrityMu.Lock()
+				incomplete := r.incomplete
+				incompleteReason := r.incompleteReason
+				r.metadata.DrainVerified = r.drainVerified
+				r.metadata.DrainNote = r.drainNote
+				r.integrityMu.Unlock()
+
 				if dropped {
+					r.metadata.Truncated = true
 					r.complete("PARTIAL", "recording queue overflow", true)
+				} else if incomplete {
+					r.metadata.Truncated = true
+					if incompleteReason == "" {
+						incompleteReason = "capture incomplete"
+					}
+					r.complete("PARTIAL", incompleteReason, true)
 				} else {
 					r.complete("COMPLETED", "", false)
 				}

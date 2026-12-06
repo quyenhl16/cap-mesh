@@ -17,6 +17,14 @@ const (
 	ProtocolV2   = "v2"
 	ProtocolAuto = "auto"
 
+	// Phase 4A negotiated control/drain features on Connect.
+	FeatureHeartbeatAck = "heartbeat_ack"
+	FeatureCommandID    = "command_id"
+	FeatureStopDrainV1  = "stop_drain_v1"
+
+	// DefaultMaxActiveCaptures is the default agent-wide concurrent capture cap (Rv3-33).
+	DefaultMaxActiveCaptures = 256
+
 	// DefaultMaxGRPCMessageBytes matches the legacy gRPC 4 MiB default receive limit.
 	DefaultMaxGRPCMessageBytes  = 4 << 20
 	DefaultMaxBatchPackets      = 4096
@@ -66,9 +74,10 @@ func IsLimitExceededError(err error) bool {
 }
 
 type TransportLimits struct {
-	MaxPackets      uint32
-	MaxPayloadBytes uint32
-	MaxEncodedBytes uint32
+	MaxPackets        uint32
+	MaxPayloadBytes   uint32
+	MaxEncodedBytes   uint32
+	MaxActiveCaptures uint32
 }
 
 func DefaultTransportLimits() TransportLimits {
@@ -113,15 +122,21 @@ func IntersectTransportLimits(local, peer TransportLimits) TransportLimits {
 	if peer.MaxEncodedBytes > 0 && peer.MaxEncodedBytes < out.MaxEncodedBytes {
 		out.MaxEncodedBytes = peer.MaxEncodedBytes
 	}
+	if peer.MaxActiveCaptures > 0 {
+		if out.MaxActiveCaptures == 0 || peer.MaxActiveCaptures < out.MaxActiveCaptures {
+			out.MaxActiveCaptures = peer.MaxActiveCaptures
+		}
+	}
 	return out
 }
 
 func TransportLimitsToProto(limits TransportLimits) *capmeshv1.TransportLimits {
 	limits = limits.normalized()
 	return &capmeshv1.TransportLimits{
-		MaxPackets:      limits.MaxPackets,
-		MaxPayloadBytes: limits.MaxPayloadBytes,
-		MaxEncodedBytes: limits.MaxEncodedBytes,
+		MaxPackets:        limits.MaxPackets,
+		MaxPayloadBytes:   limits.MaxPayloadBytes,
+		MaxEncodedBytes:   limits.MaxEncodedBytes,
+		MaxActiveCaptures: limits.MaxActiveCaptures,
 	}
 }
 
@@ -130,10 +145,50 @@ func TransportLimitsFromProto(limits *capmeshv1.TransportLimits) TransportLimits
 		return TransportLimits{}
 	}
 	return TransportLimits{
-		MaxPackets:      limits.GetMaxPackets(),
-		MaxPayloadBytes: limits.GetMaxPayloadBytes(),
-		MaxEncodedBytes: limits.GetMaxEncodedBytes(),
+		MaxPackets:        limits.GetMaxPackets(),
+		MaxPayloadBytes:   limits.GetMaxPayloadBytes(),
+		MaxEncodedBytes:   limits.GetMaxEncodedBytes(),
+		MaxActiveCaptures: limits.GetMaxActiveCaptures(),
 	}
+}
+
+// Phase4AFeatures returns the ordered feature flags advertised by Phase 4A peers.
+func Phase4AFeatures() []string {
+	return []string{FeatureHeartbeatAck, FeatureCommandID, FeatureStopDrainV1}
+}
+
+// IntersectFeatures returns the ordered subset of local features also present in peer.
+func IntersectFeatures(local, peer []string) []string {
+	if len(local) == 0 || len(peer) == 0 {
+		return nil
+	}
+	peerSet := make(map[string]struct{}, len(peer))
+	for _, f := range peer {
+		peerSet[f] = struct{}{}
+	}
+	var out []string
+	seen := make(map[string]struct{}, len(local))
+	for _, f := range local {
+		if _, ok := peerSet[f]; !ok {
+			continue
+		}
+		if _, dup := seen[f]; dup {
+			continue
+		}
+		seen[f] = struct{}{}
+		out = append(out, f)
+	}
+	return out
+}
+
+// HasFeature reports whether target is contained in features.
+func HasFeature(features []string, target string) bool {
+	for _, f := range features {
+		if f == target {
+			return true
+		}
+	}
+	return false
 }
 
 func ParseAgentTransportProtocol(value string) (string, error) {

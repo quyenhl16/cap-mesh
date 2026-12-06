@@ -37,17 +37,25 @@ message AgentCommand {
   StartCapture start = 1;
   StopCapture stop = 2;
   TransportNegotiation transport_negotiation = 3;
+  HeartbeatAck heartbeat_ack = 4; // Phase 4A: negotiated via feature "heartbeat_ack"
+  // field 5 reserved for Phase 4B data_grant
 }
 
 message TransportLimits {
   uint32 max_packets = 1;
   uint32 max_payload_bytes = 2;
   uint32 max_encoded_bytes = 3;
+  uint32 max_active_captures = 4; // Phase 4A (Rv3-33): agent-wide concurrent capture cap (0 = legacy peer)
 }
 
 message TransportNegotiation {
   string protocol = 1;
   TransportLimits limits = 2;
+  // field 3 reserved for Phase 4B stream_mode
+  string server_boot_id = 4;             // Phase 4A: random server boot identifier
+  uint64 control_generation = 5;         // Phase 4A: monotonic fencing epoch for this Connect stream
+  // field 6 reserved for Phase 4B initial_data_grant
+  repeated string accepted_features = 7; // Phase 4A: intersection of advertised features
 }
 
 message RegisterAgent {
@@ -55,18 +63,38 @@ message RegisterAgent {
   map<string, string> interfaces = 2;
   repeated string supported_protocols = 3;
   TransportLimits limits = 4;
+  // field 5 reserved for Phase 4B supported_stream_modes
+  repeated string features = 6; // Phase 4A: ["heartbeat_ack", "command_id", "stop_drain_v1"]
 }
 
 message Heartbeat {
   int64 timestamp_ns = 1;
+  uint64 seq = 2; // Phase 4A: monotonic sequence matched by HeartbeatAck
+}
+
+message HeartbeatAck {
+  uint64 seq = 1;
+}
+
+message StoppedSourceRef {
+  string source_id = 1;
+  uint64 capture_generation = 2;
 }
 
 message CaptureStatus {
   string session_id = 1;
   string node_name = 2;
+  // Standard states: "RUNNING" | "STOPPED" | "FAILED" | "DEGRADED".
+  // Legacy 0.3.3 servers only act on "FAILED" and safely ignore other values.
   string state = 3;
   string error = 4;
   string source_id = 5;
+  string command_id = 6;                          // Phase 4A
+  uint64 capture_generation = 7;                  // Phase 4A
+  bool data_drained = 8;                          // Phase 4A: true after trailing batches flushed or early-canceled Start
+  uint64 dropped_packets = 9;                     // Phase 4A: cumulative drops for this capture_generation (idempotent)
+  bool data_barrier_aborted = 10;                 // Phase 4A/4B: true if drain aborted before barrier flush
+  repeated StoppedSourceRef stopped_sources = 11; // Phase 4A (Rv3-30): expanded sources stopped by session-level Stop (source_id="")
 }
 
 message StartCapture {
@@ -75,11 +103,15 @@ message StartCapture {
   string filter = 3;
   uint32 snaplen = 4;
   CaptureSource source = 5;
+  string command_id = 6;         // Phase 4A
+  uint64 capture_generation = 7; // Phase 4A: assigned monotonically by session.Service
 }
 
 message StopCapture {
   string session_id = 1;
   string source_id = 2;
+  string command_id = 3;         // Phase 4A
+  uint64 capture_generation = 4; // Phase 4A: 0 stops active generation(s) for source/session
 }
 
 message CaptureSource {
@@ -166,6 +198,8 @@ message AgentInfo {
   int64 connected_at_ns = 3;
   int64 last_seen_at_ns = 4;
   string status = 5;
+  uint32 active_captures = 6;     // Phase 4A (Rv3-33): active capture count on node
+  uint32 max_active_captures = 7; // Phase 4A (Rv3-33): agent-advertised capture cap
 }
 
 message ListSessionsRequest {

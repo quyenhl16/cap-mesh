@@ -34,6 +34,7 @@ import (
 	"github.com/quyenhl16/cap-mesh/internal/core/ports"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/keepalive"
 )
 
 func main() {
@@ -58,24 +59,28 @@ func main() {
 	recordMaxNormalTotal := flag.String("record-max-normal-total-size", "50GiB", "maximum total size of normal session recording directories; 0 disables the limit")
 	recordQueueSize := flag.Int("record-queue-size", 256, "batch queue size for each session recorder and workload log pipeline")
 	workloadReconcileInterval := flag.Duration("workload-reconcile-interval", 5*time.Second, "interval for reconciling workload pods and Calico endpoints")
+	agentHeartbeatTimeout := flag.Duration("agent-heartbeat-timeout", 30*time.Second, "expire idle agent connections after this duration without activity")
+	stopDrainTimeout := flag.Duration("stop-drain-timeout", 5*time.Second, "maximum parallel drain wait across agents during StopSession")
 	if err := envconfig.Apply(flag.CommandLine, map[string]string{
-		"CAPMESH_SERVER_LISTEN":                "listen",
-		"CAPMESH_SERVER_METRICS_LISTEN":        "metrics-listen",
-		"CAPMESH_SERVER_PPROF_LISTEN":          "pprof-listen",
-		"CAPMESH_METRICS_SAMPLE_EVERY":         "metrics-sample-every",
-		"CAPMESH_SERVER_REBATCH_MAX_PACKETS":   "rebatch-max-packets",
-		"CAPMESH_SERVER_REBATCH_MAX_BYTES":     "rebatch-max-bytes",
+		"CAPMESH_SERVER_LISTEN":                   "listen",
+		"CAPMESH_SERVER_METRICS_LISTEN":           "metrics-listen",
+		"CAPMESH_SERVER_PPROF_LISTEN":             "pprof-listen",
+		"CAPMESH_METRICS_SAMPLE_EVERY":            "metrics-sample-every",
+		"CAPMESH_SERVER_REBATCH_MAX_PACKETS":      "rebatch-max-packets",
+		"CAPMESH_SERVER_REBATCH_MAX_BYTES":        "rebatch-max-bytes",
 		"CAPMESH_SERVER_REBATCH_MAX_DELAY":        "rebatch-max-delay",
 		"CAPMESH_SERVER_PACKED_TRANSPORT_ENABLED": "packed-transport",
-		"CAPMESH_TLS_CERT":                     "tls-cert",
-		"CAPMESH_TLS_KEY":                      "tls-key",
-		"CAPMESH_SUBSCRIBER_QUEUE_SIZE":        "subscriber-queue-size",
-		"CAPMESH_RECORD_DIR":                   "record-dir",
-		"CAPMESH_RECORD_SEGMENT_SIZE":          "record-segment-size",
-		"CAPMESH_RECORD_MAX_SESSION_SIZE":      "record-max-session-size",
-		"CAPMESH_RECORD_MAX_NORMAL_TOTAL_SIZE": "record-max-normal-total-size",
-		"CAPMESH_RECORD_QUEUE_SIZE":            "record-queue-size",
-		"CAPMESH_WORKLOAD_RECONCILE_INTERVAL":  "workload-reconcile-interval",
+		"CAPMESH_SERVER_AGENT_HEARTBEAT_TIMEOUT":  "agent-heartbeat-timeout",
+		"CAPMESH_SERVER_STOP_DRAIN_TIMEOUT":       "stop-drain-timeout",
+		"CAPMESH_TLS_CERT":                        "tls-cert",
+		"CAPMESH_TLS_KEY":                         "tls-key",
+		"CAPMESH_SUBSCRIBER_QUEUE_SIZE":           "subscriber-queue-size",
+		"CAPMESH_RECORD_DIR":                      "record-dir",
+		"CAPMESH_RECORD_SEGMENT_SIZE":             "record-segment-size",
+		"CAPMESH_RECORD_MAX_SESSION_SIZE":         "record-max-session-size",
+		"CAPMESH_RECORD_MAX_NORMAL_TOTAL_SIZE":    "record-max-normal-total-size",
+		"CAPMESH_RECORD_QUEUE_SIZE":               "record-queue-size",
+		"CAPMESH_WORKLOAD_RECONCILE_INTERVAL":     "workload-reconcile-interval",
 	}); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
@@ -130,7 +135,13 @@ func main() {
 	observability.RegisterRuntimeCollectors(registry)
 	serverMetrics := metricadapter.NewServerWithSampling(registry, *metricsSampleEvery)
 	packetService := appstream.NewServiceWithRebatch(serverMetrics, appstream.RebatchConfig{MaxPackets: *rebatchMaxPackets, MaxBytes: *rebatchMaxBytes, MaxDelay: *rebatchMaxDelay})
+	if *agentHeartbeatTimeout <= 0 || *stopDrainTimeout <= 0 {
+		logger.Error("--agent-heartbeat-timeout and --stop-drain-timeout must be positive")
+		os.Exit(2)
+	}
 	agents := grpcserver.NewAgentRegistry()
+	agents.SetMetrics(serverMetrics)
+	agents.StartWatchdog(ctx, *agentHeartbeatTimeout)
 	var captureRecorder ports.CaptureRecorder
 	var recorderManager *recording.Manager
 	if *recordDirectory != "" {
@@ -144,6 +155,8 @@ func main() {
 		logger.Info("server-side capture recording enabled", "directory", *recordDirectory, "segment_size", segmentSize, "max_session_size", maxSessionSize, "max_normal_total_size", maxNormalTotal, "queue_size", *recordQueueSize)
 	}
 	sessions := appsession.NewService(memory.NewSessionRepository(), agents, packetService, captureRecorder, *subscriberQueue)
+	sessions.SetStopDrainTimeout(*stopDrainTimeout)
+	sessions.SetPhase4Metrics(serverMetrics)
 	if *workloadReconcileInterval <= 0 {
 		logger.Error("--workload-reconcile-interval must be positive")
 		os.Exit(2)
@@ -224,6 +237,14 @@ func main() {
 	serverTransportLimits := grpcapi.DefaultTransportLimits()
 	options := []grpc.ServerOption{
 		grpc.MaxRecvMsgSize(int(serverTransportLimits.MaxEncodedBytes)),
+		grpc.KeepaliveParams(keepalive.ServerParameters{
+			Time:    30 * time.Second,
+			Timeout: 10 * time.Second,
+		}),
+		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
+			MinTime:             5 * time.Second,
+			PermitWithoutStream: true,
+		}),
 		grpc.UnaryInterceptor(grpcserver.UnaryAuth(auth)),
 		grpc.StreamInterceptor(grpcserver.StreamAuth(auth)),
 	}

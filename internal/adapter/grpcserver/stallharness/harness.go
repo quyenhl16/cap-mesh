@@ -224,18 +224,18 @@ func newLiveEnv(cfg envConfig) (*liveEnv, error) {
 		serverReg:   serverReg,
 	}
 
-	agentSrv.OnCaptureStatus(func(ctx context.Context, node, sessionID, sourceID, state, errText string) {
+	agentSrv.OnCaptureStatus(func(ctx context.Context, event ports.CaptureStatusEvent) {
 		env.statusMu.Lock()
 		env.statuses = append(env.statuses, observedStatus{
 			at:        time.Now(),
-			node:      node,
-			sessionID: sessionID,
-			sourceID:  sourceID,
-			state:     state,
-			errText:   errText,
+			node:      event.Node,
+			sessionID: event.SessionID,
+			sourceID:  event.SourceID,
+			state:     event.State,
+			errText:   event.Error,
 		})
 		env.statusMu.Unlock()
-		sessions.CaptureStatus(ctx, node, sessionID, sourceID, state, errText)
+		sessions.CaptureStatus(ctx, event)
 	})
 
 	stallSrv := NewStallAgentServer(agentSrv)
@@ -464,20 +464,25 @@ func RunTailLoss(ctx context.Context, cfg TailLossConfig) (TailLossResult, error
 	}
 	transport.SetMetrics(env.agentMetrics)
 
+	executor := appagent.NewCommandExecutor(env.agentService, 128, env.agentMetrics)
+	defer executor.Close()
+
 	connectDone := make(chan error, 1)
 	go func() {
 		connectDone <- transport.Connect(agentCtx, "worker-1", map[string]string{"A": "eth0"}, func(command *capmeshv1.AgentCommand) error {
 			if start := command.GetStart(); start != nil {
-				return env.agentService.Start(agentCtx, appagent.StartRequest{
-					SessionID:        start.GetSessionId(),
-					LogicalInterface: start.GetLogicalInterface(),
-					Filter:           start.GetFilter(),
-					Snaplen:          start.GetSnaplen(),
-					Source:           grpcapi.CaptureSourceFromProto(start.GetSource()),
+				return executor.EnqueueStart(agentCtx, appagent.StartRequest{
+					SessionID:         start.GetSessionId(),
+					LogicalInterface:  start.GetLogicalInterface(),
+					Filter:            start.GetFilter(),
+					Snaplen:           start.GetSnaplen(),
+					Source:            grpcapi.CaptureSourceFromProto(start.GetSource()),
+					CommandID:         start.GetCommandId(),
+					CaptureGeneration: start.GetCaptureGeneration(),
 				})
 			}
 			if stop := command.GetStop(); stop != nil {
-				return env.agentService.Stop(agentCtx, stop.GetSessionId(), stop.GetSourceId())
+				return executor.EnqueueStop(agentCtx, stop.GetSessionId(), stop.GetSourceId(), stop.GetCommandId(), stop.GetCaptureGeneration())
 			}
 			return nil
 		})
@@ -690,22 +695,27 @@ func runStallScenario(ctx context.Context, kind string, cfg StallConfig) (StallR
 	_ = transport.SetProtocolMode(grpcapi.ProtocolAuto)
 	transport.SetMetrics(env.agentMetrics)
 
+	executor := appagent.NewCommandExecutor(env.agentService, 128, env.agentMetrics)
+	defer executor.Close()
+
 	var stopHandleAt atomic.Int64
 	connectDone := make(chan error, 1)
 	go func() {
 		connectDone <- transport.Connect(agentCtx, "worker-1", map[string]string{"A": "eth0"}, func(command *capmeshv1.AgentCommand) error {
 			if start := command.GetStart(); start != nil {
-				return env.agentService.Start(agentCtx, appagent.StartRequest{
-					SessionID:        start.GetSessionId(),
-					LogicalInterface: start.GetLogicalInterface(),
-					Filter:           start.GetFilter(),
-					Snaplen:          start.GetSnaplen(),
-					Source:           grpcapi.CaptureSourceFromProto(start.GetSource()),
+				return executor.EnqueueStart(agentCtx, appagent.StartRequest{
+					SessionID:         start.GetSessionId(),
+					LogicalInterface:  start.GetLogicalInterface(),
+					Filter:            start.GetFilter(),
+					Snaplen:           start.GetSnaplen(),
+					Source:            grpcapi.CaptureSourceFromProto(start.GetSource()),
+					CommandID:         start.GetCommandId(),
+					CaptureGeneration: start.GetCaptureGeneration(),
 				})
 			}
 			if stop := command.GetStop(); stop != nil {
 				stopHandleAt.CompareAndSwap(0, time.Now().UnixNano())
-				return env.agentService.Stop(agentCtx, stop.GetSessionId(), stop.GetSourceId())
+				return executor.EnqueueStop(agentCtx, stop.GetSessionId(), stop.GetSourceId(), stop.GetCommandId(), stop.GetCaptureGeneration())
 			}
 			return nil
 		})
@@ -746,11 +756,16 @@ func runStallScenario(ctx context.Context, kind string, cfg StallConfig) (StallR
 	}
 
 	var stopIssuedAt time.Time
+	var stopDone chan struct{}
 	if cfg.IssueStopMidStall {
 		half := cfg.StallDuration / 2
 		time.Sleep(half)
 		stopIssuedAt = time.Now()
-		_, _ = env.sessions.Stop(ctx, sess.ID)
+		stopDone = make(chan struct{})
+		go func() {
+			defer close(stopDone)
+			_, _ = env.sessions.Stop(ctx, sess.ID)
+		}()
 		if rem := cfg.StallDuration - time.Since(stallStart); rem > 0 {
 			time.Sleep(rem)
 		}
@@ -768,9 +783,14 @@ func runStallScenario(ctx context.Context, kind string, cfg StallConfig) (StallR
 		env.proxy.ResumeClientToServer()
 	}
 
-	// Wait briefly after resume to let queued statuses (FAILED / STOPPED) and any
-	// remaining batches arrive at the server.
-	time.Sleep(300 * time.Millisecond)
+	if stopDone != nil {
+		select {
+		case <-stopDone:
+		case <-time.After(6 * time.Second):
+		}
+	}
+	// Wait briefly after resume to let any trailing status arrive at the server.
+	time.Sleep(100 * time.Millisecond)
 	batchesAfterResume := env.stallPub.PublishedBatches() - batchesAtEndStall
 
 	var stopDispatchedMs, stopAckMs float64
@@ -1333,6 +1353,9 @@ func RunSlowStartBlocking(ctx context.Context, cfg SlowStartConfig) (SlowStartRe
 	agentCtx, agentCancel := context.WithCancel(ctx)
 	defer agentCancel()
 
+	executor := appagent.NewCommandExecutor(env.agentService, 128, env.agentMetrics)
+	defer executor.Close()
+
 	var slowStartEntered atomic.Bool
 	var stopSess1HandledAt atomic.Int64
 	transport := grpcclient.NewAgentTransport(env.clientConn, env.reporter, "")
@@ -1344,19 +1367,21 @@ func RunSlowStartBlocking(ctx context.Context, cfg SlowStartConfig) (SlowStartRe
 				if start.GetLogicalInterface() == "B" {
 					slowStartEntered.Store(true)
 				}
-				return env.agentService.Start(agentCtx, appagent.StartRequest{
-					SessionID:        start.GetSessionId(),
-					LogicalInterface: start.GetLogicalInterface(),
-					Filter:           start.GetFilter(),
-					Snaplen:          start.GetSnaplen(),
-					Source:           grpcapi.CaptureSourceFromProto(start.GetSource()),
+				return executor.EnqueueStart(agentCtx, appagent.StartRequest{
+					SessionID:         start.GetSessionId(),
+					LogicalInterface:  start.GetLogicalInterface(),
+					Filter:            start.GetFilter(),
+					Snaplen:           start.GetSnaplen(),
+					Source:            grpcapi.CaptureSourceFromProto(start.GetSource()),
+					CommandID:         start.GetCommandId(),
+					CaptureGeneration: start.GetCaptureGeneration(),
 				})
 			}
 			if stop := command.GetStop(); stop != nil {
 				if stop.GetSessionId() == sess1ID {
 					stopSess1HandledAt.CompareAndSwap(0, time.Now().UnixNano())
 				}
-				return env.agentService.Stop(agentCtx, stop.GetSessionId(), stop.GetSourceId())
+				return executor.EnqueueStop(agentCtx, stop.GetSessionId(), stop.GetSourceId(), stop.GetCommandId(), stop.GetCaptureGeneration())
 			}
 			return nil
 		})

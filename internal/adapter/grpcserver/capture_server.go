@@ -134,11 +134,13 @@ func (s *CaptureServer) ListAgents(context.Context, *capmeshv1.ListAgentsRequest
 	response := &capmeshv1.ListAgentsResponse{Agents: make([]*capmeshv1.AgentInfo, 0, len(connected))}
 	for _, agent := range connected {
 		response.Agents = append(response.Agents, &capmeshv1.AgentInfo{
-			NodeName:      agent.NodeName,
-			Interfaces:    agent.Interfaces,
-			ConnectedAtNs: agent.ConnectedAt.UnixNano(),
-			LastSeenAtNs:  agent.LastSeenAt.UnixNano(),
-			Status:        "CONNECTED",
+			NodeName:          agent.NodeName,
+			Interfaces:        agent.Interfaces,
+			ConnectedAtNs:     agent.ConnectedAt.UnixNano(),
+			LastSeenAtNs:      agent.LastSeenAt.UnixNano(),
+			Status:            "CONNECTED",
+			ActiveCaptures:    agent.ActiveCaptures,
+			MaxActiveCaptures: agent.MaxActiveCaptures,
 		})
 	}
 	return response, nil
@@ -300,6 +302,8 @@ func rpcError(err error) error {
 		return status.Error(codes.Unavailable, err.Error())
 	case errors.Is(err, ports.ErrAlreadyExists):
 		return status.Error(codes.AlreadyExists, err.Error())
+	case errors.Is(err, ports.ErrAgentCaptureLimit):
+		return status.Error(codes.ResourceExhausted, err.Error())
 	default:
 		return status.Error(codes.InvalidArgument, err.Error())
 	}

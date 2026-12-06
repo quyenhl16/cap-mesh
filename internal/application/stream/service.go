@@ -30,8 +30,9 @@ type pipeline struct {
 	packets     packetHeap
 	subscribers map[uint64]*subscriber
 	nextID      uint64
-	lastEmitted time.Time
-	closed      bool
+	lastEmitted     time.Time
+	acceptingClosed bool
+	closed          bool
 	wake        chan struct{}
 	done        chan struct{}
 	metrics     ports.Metrics
@@ -85,7 +86,7 @@ func (s *Service) Publish(batch domain.PacketBatch) {
 		return
 	}
 	p.mu.Lock()
-	if p.closed {
+	if p.closed || p.acceptingClosed {
 		p.mu.Unlock()
 		return
 	}
@@ -125,7 +126,7 @@ func (s *Service) subscribe(ctx context.Context, sessionID string, queueSize int
 		return ports.PacketSubscription{}, ports.ErrNotFound
 	}
 	p.mu.Lock()
-	if p.closed {
+	if p.closed || p.acceptingClosed {
 		p.mu.Unlock()
 		return ports.PacketSubscription{}, ports.ErrNotFound
 	}
@@ -269,7 +270,18 @@ func (p *pipeline) removeSubscriber(id uint64) {
 }
 
 func (p *pipeline) close() {
+	// Close acceptance before flushing the reorder heap so no concurrent Publish
+	// can enqueue packets between emitUntil and channel closure (Rv3-02).
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
+	p.acceptingClosed = true
+	p.mu.Unlock()
+
 	p.emitUntil(time.Time{}, time.Time{}, true)
+
 	p.mu.Lock()
 	if !p.closed {
 		p.closed = true

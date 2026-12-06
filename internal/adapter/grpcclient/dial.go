@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"os"
 
+	"time"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
 )
 
@@ -19,6 +22,10 @@ type DialConfig struct {
 	CAFile     string
 	ServerName string
 	Token      string
+	// KeepaliveTime enables HTTP/2 keepalive pings when > 0 (Phase 4A default: 30s).
+	KeepaliveTime time.Duration
+	// KeepaliveTimeout bounds wait for keepalive ping ack (Phase 4A default: 10s).
+	KeepaliveTimeout time.Duration
 }
 
 func Dial(config DialConfig) (*grpc.ClientConn, error) {
@@ -43,7 +50,19 @@ func Dial(config DialConfig) (*grpc.ClientConn, error) {
 		}
 		transport = credentials.NewTLS(tlsConfig)
 	}
-	return grpc.NewClient(config.Address, grpc.WithTransportCredentials(transport))
+	opts := []grpc.DialOption{grpc.WithTransportCredentials(transport)}
+	if config.KeepaliveTime > 0 {
+		timeout := config.KeepaliveTimeout
+		if timeout <= 0 {
+			timeout = 10 * time.Second
+		}
+		opts = append(opts, grpc.WithKeepaliveParams(keepalive.ClientParameters{
+			Time:                config.KeepaliveTime,
+			Timeout:             timeout,
+			PermitWithoutStream: true,
+		}))
+	}
+	return grpc.NewClient(config.Address, opts...)
 }
 
 func AuthContext(ctx context.Context, token string) context.Context {

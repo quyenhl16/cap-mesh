@@ -592,10 +592,10 @@ func TestPerSourceErrorIsolationKeepsOtherSourcesRunning(t *testing.T) {
 
 	var statusMu sync.Mutex
 	var failedSources []string
-	h.agentServer.OnCaptureStatus(func(_ context.Context, _ string, _ string, sourceID, state, _ string) {
-		if state == "FAILED" {
+	h.agentServer.OnCaptureStatus(func(_ context.Context, event ports.CaptureStatusEvent) {
+		if event.State == "FAILED" {
 			statusMu.Lock()
-			failedSources = append(failedSources, sourceID)
+			failedSources = append(failedSources, event.SourceID)
 			statusMu.Unlock()
 		}
 	})

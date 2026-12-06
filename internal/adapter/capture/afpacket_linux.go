@@ -153,17 +153,40 @@ func (a *AFPacket) captureLoop(ctx context.Context, handle afpacketReader, reque
 			return false
 		}
 	}
+	stopping := false
+	var stopTs time.Time
+	var stopTsUnixNano int64
+	checkStopReading := func() {
+		if stopping || request.StopReading == nil {
+			return
+		}
+		select {
+		case <-request.StopReading:
+			stopping = true
+			stopTs = time.Now()
+			stopTsUnixNano = stopTs.UnixNano()
+		default:
+		}
+	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		checkStopReading()
 		now := time.Now()
 		if !now.Before(nextStats) {
 			a.observeStats(handle, &stats)
 			nextStats = now.Add(a.Config.StatsInterval)
 		}
 		data, captureInfo, err := handle.ZeroCopyReadPacketData()
+		checkStopReading()
 		if errors.Is(err, afpacket.ErrTimeout) {
+			if stopping && shouldFinishAFPacketDrainOnTimeout(stopTs, time.Now(), a.Config.BlockTimeout, a.Config.PollTimeout) {
+				if !flush("stop") {
+					return ctx.Err()
+				}
+				return nil
+			}
 			if len(batch.packets) > 0 && time.Since(batch.startedAt) >= request.MaxDelay && !flush("timeout") {
 				return ctx.Err()
 			}
@@ -172,6 +195,13 @@ func (a *AFPacket) captureLoop(ctx context.Context, handle afpacketReader, reque
 		if err != nil {
 			_ = flush("capture_end")
 			return fmt.Errorf("read AF_PACKET ring: %w", err)
+		}
+		// Only retain kernel CLOCK_REALTIME packets captured at or before stopTs (Rv3-28, Rv3-34).
+		if stopping && isPacketAfterStopCutoff(captureInfo.Timestamp, stopTsUnixNano) {
+			if !flush("stop") {
+				return ctx.Err()
+			}
+			return nil
 		}
 		packetLength := capturedPacketLength(data, captureInfo, request.Snaplen)
 		if len(batch.packets) > 0 && time.Since(batch.startedAt) >= request.MaxDelay {

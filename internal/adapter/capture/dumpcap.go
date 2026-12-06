@@ -71,6 +71,19 @@ func (d Dumpcap) Capture(ctx context.Context, request ports.CaptureRequest) (<-c
 	batches := make(chan domain.CapturedBatch, 16)
 	errors := make(chan error, 1)
 	readDone := make(chan error, 1)
+	readerExited := make(chan struct{})
+	var softStopped atomic.Bool
+	if request.StopReading != nil {
+		go func() {
+			select {
+			case <-request.StopReading:
+				softStopped.Store(true)
+				signalDumpcapGraceful(cmd.Process)
+			case <-readerExited:
+			case <-ctx.Done():
+			}
+		}()
+	}
 	dumpcapLog := &logWriter{logger: d.Logger}
 	stderrDone := make(chan struct{})
 	go func() {
@@ -106,10 +119,16 @@ func (d Dumpcap) Capture(ctx context.Context, request ports.CaptureRequest) (<-c
 		return waitResult
 	}
 	go func() {
+		defer close(readerExited)
 		defer close(packets)
 		defer func() { _ = waitAndAccount() }()
 		reader, err := newPacketReader(stdout)
 		if err != nil {
+			if softStopped.Load() {
+				_ = waitAndAccount()
+				readDone <- nil
+				return
+			}
 			_ = cmd.Process.Kill()
 			_ = waitAndAccount()
 			readDone <- withDumpcapOutput(fmt.Errorf("read capture header: %w", err), dumpcapLog.String())
@@ -120,7 +139,7 @@ func (d Dumpcap) Capture(ctx context.Context, request ports.CaptureRequest) (<-c
 		for {
 			data, ci, err := reader.ReadPacketData()
 			if err != nil {
-				if err != io.EOF && ctx.Err() == nil {
+				if err != io.EOF && ctx.Err() == nil && !softStopped.Load() {
 					readDone <- fmt.Errorf("read pcap packet: %w", err)
 					_ = cmd.Process.Kill()
 					_ = waitAndAccount()
@@ -138,17 +157,21 @@ func (d Dumpcap) Capture(ctx context.Context, request ports.CaptureRequest) (<-c
 			}
 		}
 		waitErr := waitAndAccount()
-		if waitErr != nil && ctx.Err() == nil {
+		if waitErr != nil && ctx.Err() == nil && !softStopped.Load() {
 			readDone <- withDumpcapOutput(fmt.Errorf("dumpcap exited: %w", waitErr), dumpcapLog.String())
 			return
 		}
 		readDone <- nil
 	}()
-	go batchCapturedPackets(ctx, request, packets, readDone, batches, errors)
+	go batchCapturedPacketsWithStop(ctx, request, packets, readDone, &softStopped, batches, errors)
 	return batches, errors, nil
 }
 
 func batchCapturedPackets(ctx context.Context, request ports.CaptureRequest, packets <-chan domain.Packet, readDone <-chan error, batches chan<- domain.CapturedBatch, captureErrors chan<- error) {
+	batchCapturedPacketsWithStop(ctx, request, packets, readDone, nil, batches, captureErrors)
+}
+
+func batchCapturedPacketsWithStop(ctx context.Context, request ports.CaptureRequest, packets <-chan domain.Packet, readDone <-chan error, softStopped *atomic.Bool, batches chan<- domain.CapturedBatch, captureErrors chan<- error) {
 	defer close(batches)
 	defer close(captureErrors)
 	timer := time.NewTimer(request.MaxDelay)
@@ -178,7 +201,11 @@ func batchCapturedPackets(ctx context.Context, request ports.CaptureRequest, pac
 		select {
 		case packet, ok := <-packets:
 			if !ok {
-				_ = flush("capture_end")
+				reason := "capture_end"
+				if softStopped != nil && softStopped.Load() {
+					reason = "stop"
+				}
+				_ = flush(reason)
 				if err := <-readDone; err != nil && !errors.Is(err, context.Canceled) {
 					captureErrors <- err
 				}

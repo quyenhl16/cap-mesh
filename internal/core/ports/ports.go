@@ -10,10 +10,13 @@ import (
 )
 
 var (
-	ErrNotFound      = errors.New("not found")
-	ErrAlreadyExists = errors.New("already exists")
-	ErrUnavailable   = errors.New("unavailable")
-	ErrQueueFull     = errors.New("queue full")
+	ErrNotFound               = errors.New("not found")
+	ErrAlreadyExists          = errors.New("already exists")
+	ErrUnavailable            = errors.New("unavailable")
+	ErrQueueFull              = errors.New("queue full")
+	ErrBatchDropped           = errors.New("batch dropped")
+	ErrControlStatusQueueFull = errors.New("control status queue full")
+	ErrAgentCaptureLimit      = errors.New("agent_capture_limit")
 )
 
 type RecordingCapacityExceededError struct {
@@ -32,18 +35,50 @@ type SessionRepository interface {
 }
 
 type AgentCommand struct {
-	Kind             string
-	SessionID        string
-	SourceID         string
-	LogicalInterface string
-	Filter           string
-	Snaplen          uint32
-	Source           domain.CaptureSource
+	Kind              string
+	SessionID         string
+	SourceID          string
+	LogicalInterface  string
+	Filter            string
+	Snaplen           uint32
+	Source            domain.CaptureSource
+	CommandID         string
+	CaptureGeneration uint64
+}
+
+// StoppedSourceRef identifies one (source_id, capture_generation) actually stopped
+// when handling a session-level StopCapture (source_id == "").
+type StoppedSourceRef struct {
+	SourceID          string
+	CaptureGeneration uint64
+}
+
+// CaptureStatusEvent carries full Phase 4 lifecycle and drain status emitted by an agent.
+type CaptureStatusEvent struct {
+	Node               string
+	SessionID          string
+	SourceID           string
+	State              string
+	Error              string
+	CommandID          string
+	CaptureGeneration  uint64
+	DataDrained        bool
+	DroppedPackets     uint64
+	DataBarrierAborted bool
+	StoppedSources     []StoppedSourceRef
 }
 
 type AgentCommander interface {
 	ConnectedNodes() []string
 	Send(context.Context, string, AgentCommand) error
+}
+
+// AgentMetadataProvider is optionally implemented by AgentCommander to expose
+// negotiated features and agent-wide capture limits without breaking simple mocks.
+type AgentMetadataProvider interface {
+	NodeHasFeature(node, feature string) bool
+	NodeMaxActiveCaptures(node string) uint32
+	SetNodeActiveCaptures(node string, active uint32)
 }
 
 type PacketPublisher interface {
@@ -61,6 +96,14 @@ type PacketSubscription struct {
 
 type CaptureRecorder interface {
 	Start(domain.Session) error
+}
+
+// RecordingIntegrityMarker is optionally implemented by CaptureRecorder to mark
+// incomplete recordings (PARTIAL) and drain verification metadata BEFORE
+// PacketPublisher.CloseSession finalizes the recording.
+type RecordingIntegrityMarker interface {
+	MarkIncomplete(sessionID string, reason string)
+	SetDrainVerified(sessionID string, verified bool, note string)
 }
 
 // CaptureRecoveryStore persists the desired state separately from the runtime
@@ -136,6 +179,10 @@ type CaptureRequest struct {
 	MaxPackets    int
 	MaxBytes      int
 	MaxDelay      time.Duration
+	// StopReading, when non-nil and closed, requests a graceful engine flush of
+	// buffered packets up to stopTs before closing the batches channel while ctx
+	// remains active for the bounded flush window.
+	StopReading <-chan struct{}
 }
 
 type CaptureEngine interface {
@@ -162,6 +209,19 @@ type AgentReporter interface {
 type SourceErrorObserver interface {
 	WatchSourceErrors(sessionID, sourceID string) (uint64, <-chan error, func())
 	ValidateSourceLimits(maxPackets, maxBytes int, source domain.CaptureSource) error
+}
+
+// AgentLifecycleReporter is optionally implemented by AgentReporter (and delegated
+// by metrics wrappers) to support Phase 4A dual-semaphore drain markers,
+// generation-scoped cumulative drop accounting, and coalesced status reporting.
+type AgentLifecycleReporter interface {
+	AcquireMarkerSlot() bool
+	ReleaseMarkerSlot()
+	WatchSourceGeneration(sessionID, sourceID string, captureGen uint64) (uint64, <-chan error, func())
+	SendStatusEvent(ctx context.Context, event CaptureStatusEvent) error
+	EnqueueDrainMarker(event CaptureStatusEvent) bool
+	SourceDroppedPackets(sessionID, sourceID string, captureGen uint64) uint64
+	ClearSourceState(sessionID, sourceID string, captureGen uint64)
 }
 
 type CaptureProgress struct {

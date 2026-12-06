@@ -373,7 +373,8 @@ func main() {
 	}
 	if created {
 		defer func() {
-			stopCtx, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			// Exceed server STOP_DRAIN_TIMEOUT (5s) by +5s so parallel agent drain completes (Rv3-19c).
+			stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer stopCancel()
 			_, _ = client.StopSession(grpcclient.AuthContext(stopCtx, *token), &capmeshv1.StopSessionRequest{SessionId: *sessionID})
 		}()

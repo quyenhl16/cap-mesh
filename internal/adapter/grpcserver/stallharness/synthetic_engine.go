@@ -217,7 +217,7 @@ func (e *SyntheticEngine) Capture(ctx context.Context, request ports.CaptureRequ
 		defer close(batches)
 		defer close(errs)
 
-		e.runLoop(ctx, maxPackets, maxBytes, maxDelay, batches)
+		e.runLoop(ctx, request.StopReading, maxPackets, maxBytes, maxDelay, batches)
 
 		// Snapshot packets still unread in the engine channel right when the
 		// producer closes batches on cancel (not destructive — only checks len).
@@ -231,6 +231,7 @@ func (e *SyntheticEngine) Capture(ctx context.Context, request ports.CaptureRequ
 
 func (e *SyntheticEngine) runLoop(
 	ctx context.Context,
+	stopReading <-chan struct{},
 	maxPackets int,
 	maxBytes int,
 	maxDelay time.Duration,
@@ -292,10 +293,32 @@ func (e *SyntheticEngine) runLoop(
 
 	for {
 		select {
+		case <-stopReading:
+			now := time.Now()
+			e.agentStopNano.CompareAndSwap(0, now.UnixNano())
+			_ = flush("stop")
+			select {
+			case e.canceled <- struct{}{}:
+			default:
+			}
+			return
 		case <-ctx.Done():
 			recordCancel()
 			return
 		case now := <-ticker.C:
+			if stopReading != nil {
+				select {
+				case <-stopReading:
+					e.agentStopNano.CompareAndSwap(0, time.Now().UnixNano())
+					_ = flush("stop")
+					select {
+					case e.canceled <- struct{}{}:
+					default:
+					}
+					return
+				default:
+				}
+			}
 			if ctx.Err() != nil {
 				recordCancel()
 				return
@@ -316,6 +339,19 @@ func (e *SyntheticEngine) runLoop(
 			srvStop := e.serverStopNano.Load()
 			agtStop := e.agentStopNano.Load()
 			for i := 0; i < toGenerate; i++ {
+				if stopReading != nil {
+					select {
+					case <-stopReading:
+						e.agentStopNano.CompareAndSwap(0, time.Now().UnixNano())
+						_ = flush("stop")
+						select {
+						case e.canceled <- struct{}{}:
+						default:
+						}
+						return
+					default:
+					}
+				}
 				if ctx.Err() != nil {
 					recordCancel()
 					return

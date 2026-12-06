@@ -91,31 +91,47 @@ func main() {
 	batchMaxBytes := flag.Int("batch-max-bytes", 1024*1024, "maximum captured bytes per capture batch")
 	batchMaxDelay := flag.Duration("batch-max-delay", 10*time.Millisecond, "maximum time to build a capture batch")
 	transportProtocol := flag.String("transport-protocol", grpcapi.ProtocolAuto, "agent transport protocol: auto or v1")
+	outboundQueueSize := flag.Int("outbound-queue-size", 256, "bounded outbound data batch queue size")
+	maxActiveCaptures := flag.Int("max-active-captures", grpcapi.DefaultMaxActiveCaptures, "maximum concurrent active captures across all sessions on this agent")
+	commandQueueSize := flag.Int("command-queue-size", 128, "asynchronous agent control command queue size")
+	controlStatusQueueSize := flag.Int("control-status-queue-size", 256, "agent control status queue size")
+	controlSendTimeout := flag.Duration("control-send-timeout", 2*time.Second, "maximum caller wait on SendStatus before coalescing")
+	stopFlushTimeout := flag.Duration("stop-flush-timeout", 3*time.Second, "maximum duration to flush buffered engine packets on graceful Stop")
+	heartbeatInterval := flag.Duration("heartbeat-interval", 10*time.Second, "interval between agent heartbeats on Connect")
+	senderStallTimeout := flag.Duration("sender-stall-timeout", 30*time.Second, "control sender non-progress timeout before reconnecting")
 	captureLogInterval := flag.Duration("capture-log-interval", 10*time.Second, "interval for per-interface packet count logs; 0 disables periodic logs")
 	interfacesFromKubernetes := flag.Bool("interfaces-from-kubernetes", false, "read interface mappings from Node annotations")
 	if err := envconfig.Apply(flag.CommandLine, map[string]string{
-		"CAPMESH_SERVER":                     "server",
-		"CAPMESH_INTERFACE_A":                "interface-a",
-		"CAPMESH_INTERFACE_B":                "interface-b",
-		"CAPMESH_INTERFACE_C":                "interface-c",
-		"CAPMESH_DUMPCAP":                    "dumpcap",
-		"CAPMESH_CAPTURE_ENGINE":             "capture-engine",
-		"CAPMESH_CAPTURE_RING_SIZE":          "capture-ring-size",
-		"CAPMESH_CAPTURE_BLOCK_SIZE":         "capture-block-size",
-		"CAPMESH_CAPTURE_RING_BUDGET":        "capture-ring-budget",
-		"CAPMESH_CAPTURE_BLOCK_TIMEOUT":      "capture-block-timeout",
-		"CAPMESH_CAPTURE_POLL_TIMEOUT":       "capture-poll-timeout",
-		"CAPMESH_INSECURE":                   "insecure",
-		"CAPMESH_TLS_CA":                     "tls-ca",
-		"CAPMESH_TLS_SERVER_NAME":            "tls-server-name",
-		"CAPMESH_AGENT_METRICS_LISTEN":       "metrics-listen",
-		"CAPMESH_AGENT_PPROF_LISTEN":         "pprof-listen",
-		"CAPMESH_AGENT_BATCH_MAX_PACKETS":    "batch-max-packets",
-		"CAPMESH_AGENT_BATCH_MAX_BYTES":      "batch-max-bytes",
-		"CAPMESH_AGENT_BATCH_MAX_DELAY":      "batch-max-delay",
-		"CAPMESH_AGENT_TRANSPORT_PROTOCOL":   "transport-protocol",
-		"CAPMESH_CAPTURE_LOG_INTERVAL":       "capture-log-interval",
-		"CAPMESH_INTERFACES_FROM_KUBERNETES": "interfaces-from-kubernetes",
+		"CAPMESH_SERVER":                          "server",
+		"CAPMESH_INTERFACE_A":                     "interface-a",
+		"CAPMESH_INTERFACE_B":                     "interface-b",
+		"CAPMESH_INTERFACE_C":                     "interface-c",
+		"CAPMESH_DUMPCAP":                         "dumpcap",
+		"CAPMESH_CAPTURE_ENGINE":                  "capture-engine",
+		"CAPMESH_CAPTURE_RING_SIZE":               "capture-ring-size",
+		"CAPMESH_CAPTURE_BLOCK_SIZE":              "capture-block-size",
+		"CAPMESH_CAPTURE_RING_BUDGET":             "capture-ring-budget",
+		"CAPMESH_CAPTURE_BLOCK_TIMEOUT":           "capture-block-timeout",
+		"CAPMESH_CAPTURE_POLL_TIMEOUT":            "capture-poll-timeout",
+		"CAPMESH_INSECURE":                        "insecure",
+		"CAPMESH_TLS_CA":                          "tls-ca",
+		"CAPMESH_TLS_SERVER_NAME":                 "tls-server-name",
+		"CAPMESH_AGENT_METRICS_LISTEN":            "metrics-listen",
+		"CAPMESH_AGENT_PPROF_LISTEN":              "pprof-listen",
+		"CAPMESH_AGENT_BATCH_MAX_PACKETS":         "batch-max-packets",
+		"CAPMESH_AGENT_BATCH_MAX_BYTES":           "batch-max-bytes",
+		"CAPMESH_AGENT_BATCH_MAX_DELAY":           "batch-max-delay",
+		"CAPMESH_AGENT_TRANSPORT_PROTOCOL":        "transport-protocol",
+		"CAPMESH_AGENT_OUTBOUND_QUEUE_SIZE":       "outbound-queue-size",
+		"CAPMESH_AGENT_MAX_ACTIVE_CAPTURES":       "max-active-captures",
+		"CAPMESH_AGENT_COMMAND_QUEUE_SIZE":        "command-queue-size",
+		"CAPMESH_AGENT_CONTROL_STATUS_QUEUE_SIZE": "control-status-queue-size",
+		"CAPMESH_AGENT_CONTROL_SEND_TIMEOUT":      "control-send-timeout",
+		"CAPMESH_AGENT_STOP_FLUSH_TIMEOUT":        "stop-flush-timeout",
+		"CAPMESH_AGENT_HEARTBEAT_INTERVAL":        "heartbeat-interval",
+		"CAPMESH_SERVER_AGENT_HEARTBEAT_TIMEOUT":  "sender-stall-timeout",
+		"CAPMESH_CAPTURE_LOG_INTERVAL":            "capture-log-interval",
+		"CAPMESH_INTERFACES_FROM_KUBERNETES":      "interfaces-from-kubernetes",
 	}); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
@@ -166,7 +182,16 @@ func main() {
 		logger.Error("invalid agent transport protocol", "error", err)
 		os.Exit(2)
 	}
+	if *outboundQueueSize < 1 || *maxActiveCaptures < 1 || *commandQueueSize < 1 || *controlStatusQueueSize < 1 {
+		logger.Error("agent queue and capture limit flags must be positive")
+		os.Exit(2)
+	}
+	if *heartbeatInterval <= 0 || *controlSendTimeout <= 0 || *stopFlushTimeout <= 0 || *senderStallTimeout <= 0 {
+		logger.Error("agent timeout and heartbeat interval flags must be positive")
+		os.Exit(2)
+	}
 	transportLimits := grpcapi.DefaultTransportLimits()
+	transportLimits.MaxActiveCaptures = uint32(*maxActiveCaptures)
 	if err := grpcapi.ValidateBatchConfigAgainstLimits(*batchMaxPackets, *batchMaxBytes, transportLimits); err != nil {
 		logger.Error("capture batch limits exceed transport bounds", "error", err)
 		os.Exit(2)
@@ -206,7 +231,12 @@ func main() {
 		os.Exit(2)
 	}
 
-	reporter := grpcclient.NewReporter(256)
+	reporter := grpcclient.NewReporterWithConfig(grpcclient.ReporterConfig{
+		OutboundQueueSize:  *outboundQueueSize,
+		MaxActiveCaptures:  *maxActiveCaptures,
+		StatusQueueSize:    *controlStatusQueueSize,
+		ControlSendTimeout: *controlSendTimeout,
+	})
 	registry := prometheus.NewRegistry()
 	observability.RegisterRuntimeCollectors(registry)
 	agentMetrics := metricadapter.NewAgent(registry, reporter)
@@ -225,8 +255,11 @@ func main() {
 	progressLogger := logadapter.NewCaptureProgress(logger)
 	service := appagent.NewService(*node, interfaces, engine, agentMetrics, progressLogger, *batchMaxPackets, *batchMaxDelay, *captureLogInterval)
 	service.SetBatchMaxBytes(*batchMaxBytes)
+	service.SetStopFlushTimeout(*stopFlushTimeout)
 	service.SetMetrics(agentMetrics)
 	service.SetPodInterfaceResolver(capture.IPRouteResolver{Binary: "ip"})
+	executor := appagent.NewCommandExecutor(service, *commandQueueSize, agentMetrics)
+	defer executor.Close()
 	metricsServer := &http.Server{Addr: *metricsAddress, Handler: promhttp.HandlerFor(registry, promhttp.HandlerOpts{}), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		if err := metricsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -246,26 +279,47 @@ func main() {
 		}()
 	}
 
-	config := grpcclient.DialConfig{Address: *server, Insecure: *insecureTransport, CAFile: *caFile, ServerName: *serverName, Token: *token}
+	config := grpcclient.DialConfig{
+		Address:          *server,
+		Insecure:         *insecureTransport,
+		CAFile:           *caFile,
+		ServerName:       *serverName,
+		Token:            *token,
+		KeepaliveTime:    30 * time.Second,
+		KeepaliveTimeout: 10 * time.Second,
+	}
 	for ctx.Err() == nil {
+		controlGenCtx, controlGenCancel := context.WithCancel(ctx)
 		connection, err := grpcclient.Dial(config)
 		if err == nil {
 			transport := grpcclient.NewAgentTransport(connection, reporter, *token)
 			_ = transport.SetProtocolMode(parsedTransportProtocol)
 			transport.SetLimits(transportLimits)
+			transport.SetHeartbeatInterval(*heartbeatInterval)
+			transport.SetSenderStallTimeout(*senderStallTimeout)
 			transport.SetMetrics(agentMetrics)
-			err = transport.Connect(ctx, *node, interfaces, func(command *capmeshv1.AgentCommand) error {
+			err = transport.Connect(controlGenCtx, *node, interfaces, func(command *capmeshv1.AgentCommand) error {
 				if start := command.GetStart(); start != nil {
-					return service.Start(ctx, appagent.StartRequest{SessionID: start.GetSessionId(), LogicalInterface: start.GetLogicalInterface(), Filter: start.GetFilter(), Snaplen: start.GetSnaplen(), Source: grpcapi.CaptureSourceFromProto(start.GetSource())})
+					return executor.EnqueueStart(controlGenCtx, appagent.StartRequest{
+						SessionID:         start.GetSessionId(),
+						LogicalInterface:  start.GetLogicalInterface(),
+						Filter:            start.GetFilter(),
+						Snaplen:           start.GetSnaplen(),
+						Source:            grpcapi.CaptureSourceFromProto(start.GetSource()),
+						CommandID:         start.GetCommandId(),
+						CaptureGeneration: start.GetCaptureGeneration(),
+					})
 				}
 				if stop := command.GetStop(); stop != nil {
-					return service.Stop(ctx, stop.GetSessionId(), stop.GetSourceId())
+					return executor.EnqueueStop(controlGenCtx, stop.GetSessionId(), stop.GetSourceId(), stop.GetCommandId(), stop.GetCaptureGeneration())
 				}
 				return nil
 			})
 			_ = connection.Close()
 		}
+		controlGenCancel()
 		service.StopAll()
+		executor.Reset()
 		if ctx.Err() != nil {
 			break
 		}
