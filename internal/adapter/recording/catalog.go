@@ -60,6 +60,11 @@ func (m *Manager) CleanSessionRecordings(ctx context.Context, dryRun bool) (doma
 	if m.config.MaxNormalTotal <= 0 {
 		return domain.RecordingCleanupResult{}, fmt.Errorf("%w: normal recording total-size limit is disabled", ports.ErrUnavailable)
 	}
+	if !dryRun {
+		if err := m.reconcileCleanupIntent(); err != nil {
+			return domain.RecordingCleanupResult{}, fmt.Errorf("reconcile prior cleanup intent: %w", err)
+		}
+	}
 	catalog, scanned, err := m.scanSessionRecordings(ctx)
 	if err != nil {
 		return domain.RecordingCleanupResult{}, err
@@ -94,11 +99,31 @@ func (m *Manager) CleanSessionRecordings(ctx context.Context, dryRun bool) (doma
 			result.Failures = append(result.Failures, domain.RecordingCleanupFailure{SessionID: item.info.SessionID, Directory: item.info.Directory, Error: err.Error()})
 			continue
 		}
-		if err := os.RemoveAll(item.path); err != nil {
+		intentPath := filepath.Join(m.config.Directory, cleanupIntentFile)
+		intent := deleteIntent{
+			SchemaVersion: 1,
+			Target:        item.info.Directory,
+			SessionID:     item.info.SessionID,
+			Size:          item.info.SizeBytes,
+			CreatedAt:     time.Now().UTC(),
+		}
+		if err := m.ops.WriteJSONAtomic(intentPath, intent, 0o640); err != nil {
 			result.Failures = append(result.Failures, domain.RecordingCleanupFailure{SessionID: item.info.SessionID, Directory: item.info.Directory, Error: err.Error()})
 			continue
 		}
-		_ = os.Remove(filepath.Dir(item.path)) // Removes the date directory only when it is empty.
+		if err := m.ops.RemoveTree(item.path); err != nil {
+			result.Failures = append(result.Failures, domain.RecordingCleanupFailure{SessionID: item.info.SessionID, Directory: item.info.Directory, Error: err.Error()})
+			continue
+		}
+		dateDir := filepath.Dir(item.path)
+		_ = m.ops.SyncDirectory(dateDir)
+		if rmErr := m.ops.RemoveFile(dateDir); rmErr == nil {
+			_ = m.ops.SyncDirectory(m.config.Directory)
+		}
+		if err := m.ops.RemoveDurable(intentPath); err != nil {
+			result.Failures = append(result.Failures, domain.RecordingCleanupFailure{SessionID: item.info.SessionID, Directory: item.info.Directory, Error: err.Error()})
+			continue
+		}
 		result.Deleted = append(result.Deleted, item.info)
 		result.DeletedSize += item.info.SizeBytes
 		result.SizeAfter = max(result.SizeAfter-item.info.SizeBytes, 0)
@@ -181,7 +206,7 @@ func (m *Manager) scanSessionRecordings(ctx context.Context) (domain.SessionReco
 }
 
 func (m *Manager) inspectSessionDirectory(ctx context.Context, path, relative string, active bool) (scannedRecording, error) {
-	size, segments, hasSymlink, err := directoryUsage(ctx, path)
+	size, segments, hasSymlink, hasProtected, err := directoryUsage(ctx, path)
 	if err != nil {
 		return scannedRecording{}, fmt.Errorf("inspect recording directory %s: %w", relative, err)
 	}
@@ -204,7 +229,7 @@ func (m *Manager) inspectSessionDirectory(ctx context.Context, path, relative st
 	} else if !errors.Is(recoveryErr, os.ErrNotExist) {
 		item.DesiredState = "UNKNOWN"
 	}
-	item.Deletable = metadataOK && terminalRecordingStatus(item.Status) && !item.Active && item.DesiredState != desiredRunning && item.DesiredState != "UNKNOWN" && !hasSymlink
+	item.Deletable = metadataOK && terminalRecordingStatus(item.Status) && !item.Active && item.DesiredState != desiredRunning && item.DesiredState != "UNKNOWN" && !hasSymlink && !hasProtected
 	order := item.FinishedAt
 	if order.IsZero() {
 		order = item.CreatedAt
@@ -236,7 +261,69 @@ func (m *Manager) validateDeletionCandidate(item scannedRecording) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("read recovery state: %w", err)
 	}
+	_, _, hasSymlink, hasProtected, err := directoryUsage(context.Background(), item.path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("re-inspect recording directory: %w", err)
+	}
+	if hasSymlink {
+		return errors.New("recording directory contains symlink")
+	}
+	if hasProtected {
+		return errors.New("recording directory contains quarantined or in-progress files")
+	}
 	return nil
+}
+
+func (m *Manager) reconcileCleanupIntent() error {
+	intentPath := filepath.Join(m.config.Directory, cleanupIntentFile)
+	data, err := os.ReadFile(intentPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var intent deleteIntent
+	if uErr := json.Unmarshal(data, &intent); uErr != nil || intent.Target == "" {
+		return m.ops.RemoveDurable(intentPath)
+	}
+	rel := filepath.ToSlash(intent.Target)
+	parts := strings.Split(rel, "/")
+	if len(parts) != 2 || !dateDirectoryPattern.MatchString(parts[0]) || !safeSessionID.MatchString(parts[1]) {
+		m.logger.Warn("ignoring unsafe cleanup intent", "target", intent.Target)
+		return m.ops.RemoveDurable(intentPath)
+	}
+	targetPath := filepath.Clean(filepath.Join(m.config.Directory, filepath.FromSlash(rel)))
+	sessionID := intent.SessionID
+	if sessionID == "" {
+		sessionID = parts[1]
+	}
+	if _, statErr := os.Lstat(targetPath); errors.Is(statErr, os.ErrNotExist) {
+		dateDir := filepath.Dir(targetPath)
+		if rmErr := m.ops.RemoveFile(dateDir); rmErr == nil {
+			_ = m.ops.SyncDirectory(m.config.Directory)
+		}
+		return m.ops.RemoveDurable(intentPath)
+	} else if statErr != nil {
+		return statErr
+	}
+	item := scannedRecording{
+		info: domain.SessionRecordingInfo{SessionID: sessionID, Directory: rel},
+		path: targetPath,
+	}
+	if err := m.validateDeletionCandidate(item); err != nil {
+		m.logger.Warn("skipping ineligible cleanup intent during recovery", "target", rel, "reason", err)
+		return m.ops.RemoveDurable(intentPath)
+	}
+	if err := m.ops.RemoveTree(targetPath); err != nil {
+		return err
+	}
+	dateDir := filepath.Dir(targetPath)
+	_ = m.ops.SyncDirectory(dateDir)
+	if rmErr := m.ops.RemoveFile(dateDir); rmErr == nil {
+		_ = m.ops.SyncDirectory(m.config.Directory)
+	}
+	return m.ops.RemoveDurable(intentPath)
 }
 
 func (m *Manager) activeSessionIDs() map[string]bool {
@@ -256,8 +343,10 @@ func (m *Manager) isSessionActive(id string) bool {
 	return active
 }
 
+// readSessionMetadata prefers the durably committed metadata.json over any
+// in-progress or stale metadata.json.part file (P5-03a).
 func readSessionMetadata(directory string) (metadata, bool) {
-	for _, name := range []string{"metadata.json.part", "metadata.json"} {
+	for _, name := range []string{"metadata.json", "metadata.json.part"} {
 		data, err := os.ReadFile(filepath.Join(directory, name))
 		if err != nil {
 			continue
@@ -270,10 +359,12 @@ func readSessionMetadata(directory string) (metadata, bool) {
 	return metadata{}, false
 }
 
-func directoryUsage(ctx context.Context, root string) (int64, int, bool, error) {
+func directoryUsage(ctx context.Context, root string) (int64, int, bool, bool, error) {
 	var size int64
 	segments := 0
 	hasSymlink := false
+	hasProtected := false
+	quarantineRoot := filepath.Join(root, quarantineDirName)
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -297,13 +388,22 @@ func directoryUsage(ctx context.Context, root string) (int64, int, bool, error) 
 		}
 		if info.Mode().IsRegular() {
 			size += info.Size()
+			inQuarantine := path == quarantineRoot || strings.HasPrefix(path, quarantineRoot+string(os.PathSeparator))
+			if inQuarantine {
+				hasProtected = true
+				return nil
+			}
+			if strings.HasSuffix(entry.Name(), ".pcapng.part") {
+				hasProtected = true
+				return nil
+			}
 			if strings.HasSuffix(entry.Name(), ".pcapng") {
 				segments++
 			}
 		}
 		return nil
 	})
-	return size, segments, hasSymlink, err
+	return size, segments, hasSymlink, hasProtected, err
 }
 
 func terminalRecordingStatus(status string) bool {

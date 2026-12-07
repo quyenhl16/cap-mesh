@@ -4,6 +4,10 @@ metadata:
   name: capmesh-server
 spec:
   replicas: 1
+  # Prevent two pods from mounting the same RWO local spool on the same node
+  # during updates (Phase 5A single-owner invariant, paired with root flock).
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: capmesh-server
@@ -13,6 +17,8 @@ spec:
         app.kubernetes.io/name: capmesh-server
     spec:
       serviceAccountName: capmesh-server
+      # Exceeds server shutdown budget (5s gRPC + 5s HTTP + 15s parallel storage).
+      terminationGracePeriodSeconds: 45
       securityContext:
         fsGroup: 65532
         fsGroupChangePolicy: OnRootMismatch

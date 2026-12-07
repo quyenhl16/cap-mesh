@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/quyenhl16/cap-mesh/internal/adapter/storageio"
 	"github.com/quyenhl16/cap-mesh/internal/core/domain"
 	"github.com/quyenhl16/cap-mesh/internal/core/ports"
 )
@@ -23,10 +24,12 @@ type Config struct {
 	SegmentSize     int64
 	MaxRetainedSize int64
 	SyncInterval    time.Duration
+	FileOps         *storageio.FileOps
 }
 
 type Factory struct {
 	config  Config
+	ops     *storageio.FileOps
 	logger  *slog.Logger
 	metrics *Metrics
 }
@@ -49,6 +52,7 @@ type streamWriter struct {
 type recorder struct {
 	mu        sync.Mutex
 	config    Config
+	ops       *storageio.FileOps
 	root      string
 	runDir    string
 	run       domain.LogCaptureRun
@@ -112,7 +116,7 @@ func NewFactory(config Config, logger *slog.Logger, metrics *Metrics) (*Factory,
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Factory{config: config, logger: logger, metrics: metrics}, nil
+	return &Factory{config: config, ops: config.FileOps, logger: logger, metrics: metrics}, nil
 }
 
 func (f *Factory) RecoverableRuns() ([]domain.LogCaptureRun, error) {
@@ -154,7 +158,7 @@ func (f *Factory) SetRunDesiredState(runID, desired string) error {
 	}
 	state.DesiredState = desired
 	state.Generation++
-	return writeRecovery(path, state)
+	return writeRecoveryWithOps(f.ops, path, state)
 }
 
 func (f *Factory) Start(run domain.LogCaptureRun) (ports.WorkloadLogRecorder, error) {
@@ -163,7 +167,7 @@ func (f *Factory) Start(run domain.LogCaptureRun) (ports.WorkloadLogRecorder, er
 		return nil, fmt.Errorf("create log capture run directory: %w", err)
 	}
 	r := &recorder{
-		config: f.config, root: f.config.Directory, runDir: runDir, run: run,
+		config: f.config, ops: f.ops, root: f.config.Directory, runDir: runDir, run: run,
 		logger: f.logger, metrics: f.metrics, writers: make(map[string]*streamWriter),
 		stopSync: make(chan struct{}), doneSync: make(chan struct{}),
 		metadata: metadata{SchemaVersion: 1, RunID: run.RunID, Status: "RECORDING", StartedAt: run.StartedAt.UTC(), Targets: run.Targets, SegmentSize: f.config.SegmentSize, MaxSize: f.config.MaxRetainedSize},
@@ -182,7 +186,7 @@ func (f *Factory) Start(run domain.LogCaptureRun) (ports.WorkloadLogRecorder, er
 	if previous, readErr := readRecovery(recoveryPath); readErr == nil {
 		state.Generation = previous.Generation + 1
 	}
-	if err := writeRecovery(recoveryPath, state); err != nil {
+	if err := writeRecoveryWithOps(f.ops, recoveryPath, state); err != nil {
 		return nil, fmt.Errorf("persist workload log recovery state: %w", err)
 	}
 	if r.metrics != nil {
@@ -225,18 +229,15 @@ func readRecovery(path string) (recoveryMetadata, error) {
 }
 
 func writeRecovery(path string, state recoveryMetadata) error {
-	data, err := json.MarshalIndent(state, "", "  ")
-	if err != nil {
+	return writeRecoveryWithOps(nil, path, state)
+}
+
+func writeRecoveryWithOps(ops *storageio.FileOps, path string, state recoveryMetadata) error {
+	if err := ops.WriteJSONAtomic(path, state, 0o640); err != nil {
 		return err
 	}
-	part := path + ".part"
-	if err := os.WriteFile(part, append(data, '\n'), 0o640); err != nil {
-		return err
-	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return os.Rename(part, path)
+	_ = ops.RemoveDurable(path + ".part")
+	return nil
 }
 
 func (r *recorder) Write(record domain.LogRecord) error {
@@ -324,6 +325,12 @@ func (r *recorder) Close(status, message string) error {
 		}
 	}
 	if err := r.writeMetadata(); err != nil {
+		r.metadata.Status = "FAILED"
+		if r.metadata.Error == "" {
+			r.metadata.Error = err.Error()
+		} else {
+			r.metadata.Error += "; " + err.Error()
+		}
 		closeErr = errors.Join(closeErr, err)
 	}
 	if r.metrics != nil {
@@ -368,21 +375,26 @@ func (r *recorder) finish(writer *streamWriter) error {
 	if writer.file == nil {
 		return nil
 	}
-	path := writer.file.Name()
-	if err := writer.file.Sync(); err != nil {
-		_ = writer.file.Close()
+	file := writer.file
+	path := file.Name()
+	if err := r.ops.SyncFileHandle(file); err != nil {
+		_ = r.ops.CloseFileHandle(file)
+		writer.file = nil
 		return fmt.Errorf("sync log segment: %w", err)
 	}
-	if err := writer.file.Close(); err != nil {
+	writer.file = nil
+	if err := r.ops.CloseFileHandle(file); err != nil {
 		return fmt.Errorf("close log segment: %w", err)
 	}
-	writer.file = nil
 	if writer.size == 0 {
-		return os.Remove(path)
+		return r.ops.RemoveDurable(path)
 	}
 	finalPath := strings.TrimSuffix(path, ".part")
-	if err := os.Rename(path, finalPath); err != nil {
+	if err := r.ops.RenameFile(path, finalPath); err != nil {
 		return fmt.Errorf("finalize log segment: %w", err)
+	}
+	if err := r.ops.SyncDirectory(filepath.Dir(finalPath)); err != nil {
+		return fmt.Errorf("sync log segment directory: %w", err)
 	}
 	r.finalized = append(r.finalized, segment{path: finalPath, size: writer.size, finishedAt: time.Now().UTC()})
 	writer.size = 0
@@ -437,7 +449,7 @@ func (r *recorder) prune(reserve int64) error {
 			continue
 		}
 		oldest := r.finalized[0]
-		if err := os.Remove(oldest.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := r.ops.RemoveDurable(oldest.path); err != nil {
 			return fmt.Errorf("delete oldest log segment: %w", err)
 		}
 		r.finalized = r.finalized[1:]
@@ -489,19 +501,12 @@ func (r *recorder) syncLoop() {
 func (r *recorder) writeMetadata() error {
 	r.metadata.RetainedSize = r.totalSize
 	r.metadata.SegmentCount = len(r.finalized) + activeSegmentCount(r.writers)
-	data, err := json.MarshalIndent(r.metadata, "", "  ")
-	if err != nil {
-		return err
-	}
-	part := filepath.Join(r.runDir, "metadata.json.part")
-	if err := os.WriteFile(part, append(data, '\n'), 0o640); err != nil {
-		return err
-	}
 	final := filepath.Join(r.runDir, "metadata.json")
-	if err := os.Remove(final); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := r.ops.WriteJSONAtomic(final, r.metadata, 0o640); err != nil {
 		return err
 	}
-	return os.Rename(part, final)
+	_ = r.ops.RemoveDurable(filepath.Join(r.runDir, "metadata.json.part"))
+	return nil
 }
 
 func (r *recorder) recordDirectory(record domain.LogRecord) string {

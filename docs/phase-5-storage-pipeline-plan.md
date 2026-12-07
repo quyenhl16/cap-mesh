@@ -1,12 +1,24 @@
 # Phase 5 — Storage pipeline và local spool
 
-Trạng thái: **đã lên kế hoạch, chưa triển khai**.
+**Trạng thái:** **Bản cập nhật Rv2 — đã đối chiếu mã nguồn `CapMesh 0.4.0` (`a00edc7`), sẵn sàng review chốt / triển khai `5A-1`.**  
+**Dòng phiên bản mục tiêu:** `0.5.x` (`5A` local spool là cốt lõi; `5B` S3/MinIO archive giữ tùy chọn, mặc định tắt).  
+**Mốc tham chiếu:** `CapMesh 0.4.0` (`a00edc7`) — đã hoàn tất [`Phase 1`](phase-1-batch-pipeline.md), [`Phase 2`](phase-2-afpacket.md) (`AF_PACKET/TPACKET_V3`), [`Phase 3`](phase-3-packed-transport-plan.md) (`PackedPacketBatch` `v2`), và [`Phase 4`](phase-4-control-data-plan.md) (`stop_drain_v1`, `ConnectData` split stream, `SourceBarrier`, `drain_verified`).
 
-Tài liệu cụ thể hóa Giai đoạn 5 trong
-[`performance-roadmap.md`](performance-roadmap.md), kế thừa batch/ownership của
-[`Phase 1`](phase-1-batch-pipeline.md) và đối chiếu với các plan
-[`Phase 3`](phase-3-packed-transport-plan.md),
-[`Phase 4`](phase-4-control-data-plan.md).
+Tài liệu cụ thể hóa Giai đoạn 5 trong [`performance-roadmap.md`](performance-roadmap.md).
+
+## 0. Nhật ký cập nhật Rv2 (Đối chiếu trực tiếp code `0.4.0`)
+
+Các phát hiện từ kiểm tra mã nguồn `0.4.0` (`a00edc7`) đã được hợp nhất thẳng vào đặc tả Mục 1–12:
+
+| Mã | Mức độ | Phát hiện trong code `0.4.0` | Quyết định chốt trong Rv2 | Mục |
+| --- | :---: | --- | --- | --- |
+| **`P5-01`** | **Major** | `session/service.go:174-182` hủy **toàn bộ phiên** (`CloseSession` + `SessionFailed`) nếu `recorder.Start()` lỗi, mâu thuẫn với mục tiêu *"từ chối recording mới, giữ live stream"*; riêng `CheckNormalRecordingCapacity` (`service.go:131-137`) có unit test (`service_test.go:136`) buộc reject `CreateSession` không side-effect. | Phân tách rõ: `normal-total` quota giữ nguyên reject `CreateSession`; lỗi memory admission / runtime `statfs` guard cho phép tạo phiên **live-only degraded** (kèm `recording_status`/`recording_warning` additive trên `CaptureSession`), trừ khi client đặt `require_recording=true`. | Mục 3, 6.2, 8 |
+| **`P5-02`** | **Major** | `cmd/capmesh-server/main.go:332-357` shutdown **tuần tự**: gRPC (`5s`) + metrics/pprof (`5s`) + `workloadLogCapture` (`15s`) + `recorderManager` (`10s`) = **`35s`**, vượt `terminationGracePeriodSeconds` mặc định của K8s (`30s`) trong `deploy/base/server-deployment.yaml` → nguy cơ `SIGKILL` giữa `fsync`. | Chạy shutdown `workloadLogCapture` và `recorderManager` **song song** (tổng `<= 25s`) và đặt `terminationGracePeriodSeconds: 45` + `strategy: type: Recreate` trên `server-deployment.yaml`. | Mục 2, 5.3, 11 |
+| **`P5-03`** | **Major** | 3 lỗi ẩn trong `recording`: (a) `catalog.go:259-271` (`readSessionMetadata`) đọc **`metadata.json.part` trước `metadata.json`**; (b) `manager.go:717-733` (`finishSegment`) không gán `r.file = nil` sau `Close()` ở nhánh lỗi → gọi lại từ `complete()` đụng `ErrClosed` che lỗi gốc; (c) `manager.go:818-869` (`loadExistingSegments`) đánh lại `Sequence=1..N` theo `ModTime()` và làm mất `PacketCount`/`CapturedBytes` (`=0`). *(Nhỏ: `manager.go:626` `countingWriter.n` không bao giờ được đọc.)* | Đổi ưu tiên đọc `metadata.json` trước (chỉ fallback `.part` khi chưa có bản commit); nil hóa `r.file`/`r.writer` ngay trong `defer`/nhánh đóng; load `metadata.json` trước rồi mới reconcile file orphan; bỏ `countingWriter` thừa. | Mục 2, 5.2, 5.3 |
+| **`P5-04`** | **Major** | `grpcapi/transport.go:460` slice thẳng `payload[offset : offset+capLen : offset+capLen]` (1 packet pin cả arena `~1 MiB` khi rebatch). Thực đo `0.4.0` ở `100k pps` (tắt recording) đã dùng `~173 MiB` trong limit `512Mi` của base (`production` overlay đã đặt `1Gi`). | Chốt bảng env/default đầy đủ (`CAPMESH_RECORD_MAX_MEMORY_BYTES`, `CAPMESH_RECORD_QUEUE_MAX_BYTES`, `CAPMESH_RECORD_MAX_ACTIVE_SESSIONS`) và công thức charge/copy-detach cho `v2` arena. | Mục 3, 4.1 |
+| **`P5-05`** | **Major** | Cụm Linux `cgroup v1` (RHEL 8.10) tính thẳng **page cache** của segment đã đóng vào `memory.usage_in_bytes` (`512Mi`), gây reclaim stall khi ghi long-run `50–100k pps`. | Bổ sung candidate `unix.Fadvise(fd, 0, 0, unix.FADV_DONTNEED)` ngay **sau** `file.Sync()` khi finalize segment (`5B` tắt), bật/tắt qua `CAPMESH_RECORD_DROP_PAGE_CACHE` để đo riêng. | Mục 4, 10.2 |
+| **`P5-06`** | Minor | Mục 8 vẫn viết như Phase 4 chưa triển khai; `internal/adapter/logrecording/manager.go` dùng chung PVC `/app/captures` chưa được nối helper durable/guard chung. | Đồng bộ kế thừa `stop_drain_v1`, `SourceBarrier`, `drain_verified`/`drain_note` (không làm mất khi checkpoint cuối lỗi); chia sẻ helper `durable` + `flock` + `statfs` guard cho cả `logrecording`. | Mục 2, 5.2, 6.1, 8 |
+| **`P5-07`** | Minor | Repo dev/test `-race` trên Windows, deploy Linux; `writeMetadata` dùng `json.MarshalIndent` phình size/alloc mỗi lần rotate; thiếu bảng env/default, tên metric cố định và cờ tắt recording theo session. | Tách build tag `durability_linux.go` / `durability_other.go`; chuyển compact JSON + chốt `CAPMESH_RECORD_MAX_SEGMENTS=4096`; chốt bảng env & Prometheus metrics; thêm trường additive `disable_recording` / `require_recording` trên `CreateSessionRequest`; chia `5A` thành **`5A-1` (Correctness/Guards)** và **`5A-2` (Benchmark/Tuning)**. | Mục 1, 4.1, 5.2, 9, 11 |
 
 ## 1. Mục tiêu, phạm vi và điều kiện đầu vào
 
@@ -14,11 +26,21 @@ Giảm recording queue overflow do write/flush/fsync, quản lý dung lượng l
 giới hạn và khôi phục trạng thái file đúng sau crash. Khi cần lưu dài hạn, upload
 segment đã finalize lên S3/MinIO ở background mà không đưa network vào hot path.
 
-Chia thành hai phần có nghiệm thu độc lập:
+Chia thành hai phần có nghiệm thu độc lập (trong đó **`5A` tách thành 2 mốc bàn giao `5A-1` và `5A-2`** để giao sớm toàn bộ sửa lỗi độ bền/an toàn mà không bị chặn bởi tuning):
 
-- **5A — Local recording tối thiểu:** sửa durability/completion, single-owner,
-  memory admission, recovery/cleanup an toàn, free-space guard và accounting
-  định kỳ; đo rotation/finalize trước khi chọn tuning hoặc finalizer handoff.
+- **5A-1 — Correctness, crash safety & capacity guards (bắt buộc):** sửa
+  durability/completion (`fsync` file + dir, sửa false `COMPLETED`), vá 3 bug
+  `readSessionMetadata`/`finishSegment`/`loadExistingSegments`, single-owner
+  (`flock` + `Recreate` + parallel shutdown/`terminationGracePeriodSeconds: 45`),
+  memory admission & byte/arena caps, quarantine `.part`, durable delete intent,
+  `statfs` free-space/inode guard, metadata segment cap, chia sẻ helper cho
+  `logrecording`, cờ per-session `disable_recording`/`require_recording`, và
+  expose cấu hình `buffer/flush/sync`.
+- **5A-2 — Benchmark & tuning có cổng Go/No-Go (có điều kiện):** đo control
+  baseline trên cụm thực (long-run vượt RAM), thử riêng lẻ từng candidate
+  (`POSIX_FADV_DONTNEED`, segment size, write buffer `256KiB/1MiB/4MiB`,
+  `pcapng.Writer` cache tên/clock), và **chỉ code/bật `bounded finalizer handoff`
+  nếu profiling chứng minh rotation/`fsync` là nút thắt**.
 - **5B — Archive tùy chọn:** upload worker có giới hạn, manifest upload bền vững,
   retry/idempotency và chính sách local eviction sau upload đã xác minh.
 
@@ -45,14 +67,17 @@ những thay đổi cần cho disk accounting/free-space guard chung.
 | Recorder startup | `NewWriter(..., 4096, FlushInterval)` | 4096 là số packet flush, không phải byte buffer hoặc snaplen |
 | `sessionRecorder.run` | Một goroutine write, rotate, flush và fsync | Đo stall của rotation/finalize; handoff chỉ là candidate có điều kiện |
 | Server wiring | Flush 1s, sync 10s hard-code | Expose cấu hình, validate và đo cùng durability budget |
-| Segment finalize | Flush → file sync → close → rename | Bổ sung durable directory/manifest ordering, crash tests |
-| Completion | Lỗi ghi metadata cuối chỉ được log, có thể vẫn báo `COMPLETED` | Completion phải phụ thuộc checkpoint cuối thành công |
-| Recording queue | Subscriber queue 256 batch; rebatch mặc định 256 packet/1MiB | Giới hạn memory bằng byte/retained backing budget và admission |
-| Recovery | Desired state riêng; loader xóa stale `.pcapng.part` | Phân loại/quarantine trước cleanup; không âm thầm xóa phần đã ghi |
-| Normal quota | Scan dated session directories; kiểm tra admission và manual cleanup | Giữ semantics cũ; thêm accounting nền và runtime free-space guard, không nhận là hard quota |
+| Segment finalize | `manager.go:693-758`: Flush → file sync → close → rename; nhánh lỗi sau `Close()` không gán `r.file = nil`; `countingWriter.n` (`manager.go:626`) dư thừa | Bổ sung `fsync` thư mục cha, nil hóa handle ngay khi đóng, bỏ `countingWriter` thừa, crash tests |
+| Metadata & recovery IO | `manager.go:903-916` (`writeRecovery`) & `940-961` (`writeMetadata` rolling) gọi `os.Remove` trước `os.Rename`, không `fsync`; `json.MarshalIndent` rewrite toàn bộ; normal session chỉ ghi `.part` khi đang chạy | Helper `durableWriteFile` (`temp → fsync → rename → fsync dir`, build tag Linux/non-Linux); compact JSON; cap `max_segments` |
+| Completion | `manager.go:785-791`: lỗi ghi metadata cuối chỉ được log, vẫn báo `COMPLETED` & tăng metric `completed{status="COMPLETED"}` | Completion phải phụ thuộc checkpoint cuối thành công; bảo toàn `drain_verified`/`drain_note` của Phase 4 |
+| Catalog reader | `catalog.go:259-271` (`readSessionMetadata`) đọc `metadata.json.part` **trước** `metadata.json` | Đảo ưu tiên: đọc `metadata.json` đã commit trước, chỉ fallback `.part` khi chưa có bản commit |
+| Session creation | `session/service.go:174-182` hủy cả phiên nếu `recorder.Start()` lỗi; `service.go:131-137` reject `CreateSession` khi vượt `normal-total` | Giữ reject cho `normal-total`; tách live-only degraded cho memory admission / `statfs` guard (`disable_recording` / `require_recording`) |
+| Recording queue | Subscriber queue 256 batch; rebatch mặc định 256 packet/1MiB; `transport.go:460` slice thẳng arena `v2` | Giới hạn memory bằng byte/retained backing budget + admission + copy-detach khi pin arena quá ngưỡng |
+| Recovery loader | `manager.go:818-869` xóa stale `.pcapng.part`, đánh lại `Sequence=1..N` theo `ModTime()`, làm mất `PacketCount`/`CapturedBytes` (`=0`) | Đọc `metadata.json` trước, reconcile orphan theo segment ID; inspect & quarantine `.part` thay vì xóa âm thầm |
+| Normal quota | Scan dated session directories; kiểm tra admission và manual cleanup | Giữ semantics cũ; thêm accounting nền và runtime `statfs` free-space/inode guard, không nhận là hard quota |
 | Continuous | Xóa oldest finalized segment theo max-session-size | Retention phải biết archive state và upload lease nếu bật 5B |
-| Workload logs | Writer riêng, cùng record root/filesystem | Account chung và giữ headroom; không claim PCAP guard kiểm soát mọi writer |
-| Deployment | Local PV, một replica, memory limit 512Mi | Xác minh disk thực tế, buffer/queue memory budget và single-writer mount |
+| Workload logs | `internal/adapter/logrecording/manager.go`, dùng chung PVC `/app/captures` (`main.go:182`) | Chia sẻ helper durable metadata, `flock` root và `statfs` accounting/headroom chung |
+| Shutdown & Deployment | `main.go:332-357` shutdown tuần tự `5+5+15+10 = 35s` > `30s` K8s default; `base` limit `512Mi` (`production` overlay đã `1Gi`), chưa có `strategy: Recreate` | Parallel shutdown `workloadLog` + `recorder`, `terminationGracePeriodSeconds: 45`, `strategy: Recreate`, xác minh disk thực tế |
 
 Đo write/flush/fsync/rotation latency, syscall/write size, CPU, allocations, heap/
 RSS, page-cache pressure, recording overflow, disk utilization và live-stream
@@ -99,21 +124,41 @@ ingest/live subscriber khi storage không theo kịp.
 
 Chốt memory budget trước rollout: base server/reorder/live subscribers + active
 writer buffers + recording retained payload/metadata + finalizer buffers/descriptors +
-upload buffers + runtime headroom phải nằm trong pod limit, hiện là 512Mi.
+upload buffers + runtime headroom phải nằm trong pod limit (`512Mi` ở
+`deploy/base/server-deployment.yaml`, `1Gi` ở `deploy/overlays/production/resources.yaml`).
+Tham chiếu thực đo `CapMesh 0.4.0` trên lab (recording tắt, `100k pps`, 2 independent
+subscribers): server `memcg` đạt **`~141–173 MiB`**, tức trên base `512Mi` chỉ còn
+`~339 MiB` cho toàn bộ recording queue + writer buffer + Go GC + page cache (`cgroup v1`).
 Admission phải cấp budget trước khi tạo recording; queue có entry cap và byte/
 retained-backing cap. Không chỉ giảm entry cap hoặc tăng memory limit để che stall.
 Phải kiểm soát cả live subscriber/reorder retention, không chỉ recorder.
 
 Với shared payload, cùng backing allocation chỉ tính một lần trong tổng physical
-budget nhưng giữ sống tới khi consumer cuối release. Khi Phase 3 v2 bật, một slice
-nhỏ có thể pin cả arena: đo retention amplification = retained backing bytes /
-live referenced payload bytes (khi mẫu số > 0), tính cả metadata/ref overhead và
-arena bị pin ngoài recording batch. Chốt cách charge theo backing identity/refcount
-hoặc upper bound bảo thủ từ codec/source batch limits; không chỉ cộng len(Data).
-Admission bảo thủ có thể charge trùng giữa consumer để an toàn nhưng report phải
-phân biệt reserved budget với measured heap/RSS. Nếu chưa chứng minh upper bound
-cho cấu hình codec/queue thì không nhận thêm recording. Vượt queue budget áp dụng
-loss-aware PARTIAL; vượt admission budget từ chối recording mới, giữ capture/live.
+budget nhưng giữ sống tới khi consumer cuối release. Khi Phase 3 `v2` bật
+(`internal/adapter/grpcapi/transport.go:460`: `data = payload[offset : offset+capLen : offset+capLen]`),
+một slice nhỏ có thể pin cả arena (tối đa `~1 MiB`): đo retention amplification =
+retained backing bytes / live referenced payload bytes (khi mẫu số > 0), tính cả
+metadata/ref overhead và arena bị pin ngoài recording batch. **Cơ chế chốt cho `5A-1`:**
+1. Theo dõi backing retention bảo thủ theo kích thước thực của batch/arena (gắn refcount
+   hoặc backing-capacity upper bound khi `v2` decode vào `domain.PacketBatch`), và
+   **copy-detach** khi một batch sau rebatch có `retained_backing / live_payload > 4`
+   (tránh 1 gói nhỏ giữ sống cả buffer `1 MiB` trong queue recorder/subscriber).
+2. Admission bảo thủ có thể charge trùng giữa consumer để an toàn nhưng report phải
+   phân biệt reserved budget với measured heap/RSS. Nếu chưa chứng minh upper bound
+   cho cấu hình codec/queue thì không nhận thêm recording.
+3. Vượt queue byte/entry budget áp dụng loss-aware `PARTIAL`.
+4. **Hợp đồng `CreateSession` khi vượt admission (`P5-01`):**
+   - `CheckNormalRecordingCapacity` (`normal-total` quota): **giữ nguyên reject `CreateSession`**
+     (bảo toàn contract & test `service_test.go:136`).
+   - Vượt memory admission, `CAPMESH_RECORD_MAX_ACTIVE_SESSIONS`, hoặc runtime `statfs` guard
+     lúc tạo phiên: mặc định **tạo phiên ở chế độ live-only degraded** (gắn additive fields
+     trên `CaptureSession`: `recording_status = "DISABLED_CAPACITY"` (tag `12`) và
+     `recording_warning` (tag `13`)), không gọi `CloseSession`. Nếu client đặt
+     `require_recording = true` (`CreateSessionRequest` tag `9`) thì fail-closed với `ResourceExhausted`.
+   - Client cũng có thể đặt `disable_recording = true` (`CreateSessionRequest` tag `8`)
+     cho phiên live-debug hoặc benchmark mà không phải restart `capmesh-server` với `CAPMESH_RECORD_DIR=""`.
+   - Đối với `continuous` capture (mục đích cốt lõi là ghi đĩa): thiếu admission thì từ chối
+     hoặc dừng recording rõ lỗi, không giả vờ đang chạy rolling record.
 
 Manifest là nguồn sự thật cho segment lifecycle; queue uploader trong RAM chỉ
 chứa ID/path/size/state version. Wakeup enqueue đầy không làm mất job: worker
@@ -129,21 +174,43 @@ Unlimited capture bytes không cam kết unlimited metadata memory. Hoãn phân 
 compaction tới khi có evidence. Nếu bật 5B, job state có thể persist theo segment
 và scan/index có giới hạn; không gom toàn bộ lịch sử remote vào JSON/RAM của 5A.
 
-## 4. Buffer, rotation và fsync trong 5A
+## 4. Buffer, rotation, `fsync` và tham số cấu hình trong 5A
 
-Expose option recorder riêng, giữ behavior client streaming hiện tại:
+### 4.1. Bảng biến môi trường & giá trị mặc định đề xuất (`5A`)
 
-```text
-CAPMESH_RECORD_WRITE_BUFFER_SIZE=1MiB    # candidate; so với baseline 256KiB
-CAPMESH_RECORD_FLUSH_MAX_PACKETS=4096
-CAPMESH_RECORD_FLUSH_INTERVAL=1s
-CAPMESH_RECORD_SYNC_INTERVAL=10s
-```
+Expose option recorder riêng, giữ nguyên behavior mặc định cho client streaming (`256KiB` buffer):
+
+| Biến môi trường | Cờ CLI (`capmesh-server`) | Mặc định | Nhóm / Ghi chú |
+| --- | --- | :---: | --- |
+| `CAPMESH_RECORD_WRITE_BUFFER_SIZE` | `--record-write-buffer-size` | `256KiB` | Giữ nguyên baseline; thử `1MiB` & `4MiB` ở `5A-2` trước khi đổi default |
+| `CAPMESH_RECORD_FLUSH_MAX_PACKETS` | `--record-flush-max-packets` | `4096` | Thay hard-code trong `manager.go:627` |
+| `CAPMESH_RECORD_FLUSH_INTERVAL` | `--record-flush-interval` | `1s` | Thay hard-code trong `main.go:151` |
+| `CAPMESH_RECORD_SYNC_INTERVAL` | `--record-sync-interval` | `10s` | Thay hard-code trong `main.go:151` |
+| `CAPMESH_RECORD_DROP_PAGE_CACHE` | `--record-drop-page-cache` | `false` | Linux only (`POSIX_FADV_DONTNEED` ngay sau `fsync` khi finalize & `5B` tắt); đo ở `5A-2` |
+| `CAPMESH_RECORD_FINALIZER_HANDOFF` | `--record-finalizer-handoff` | `false` | Candidate có điều kiện (`5A-2`), mặc định inline |
+| `CAPMESH_RECORD_FINALIZER_QUEUE_SIZE` | `--record-finalizer-queue-size` | `2` | Chỉ dùng khi handoff bật (`1–2` segment/recorder) |
+| `CAPMESH_RECORD_MAX_ACTIVE_SESSIONS` | `--record-max-active-sessions` | `8` | Trần recorder đồng thời (gồm normal + continuous) |
+| `CAPMESH_RECORD_MAX_MEMORY_BYTES` | `--record-max-memory-bytes` | `128MiB` | Tổng budget admission toàn server (base `512Mi`; production `1Gi` gợi ý `384MiB`) |
+| `CAPMESH_RECORD_QUEUE_MAX_BYTES` | `--record-queue-max-bytes` | `64MiB` | Trần byte/retained-backing trên mỗi recorder queue (kèm entry cap `256`) |
+| `CAPMESH_RECORD_MAX_SEGMENTS` | `--record-max-segments` | `4096` | Trần metadata segment/session (chống phình RAM khi `max-session-size=0`) |
+| `CAPMESH_RECORD_MIN_FREE_BYTES` | `--record-min-free-bytes` | `1GiB` | Headroom `statfs` tối thiểu (chừa chỗ finalize/checkpoint lỗi) |
+| `CAPMESH_RECORD_MIN_FREE_INODES` | `--record-min-free-inodes` | `10000` | Ngưỡng inode trống tối thiểu theo `statfs` |
+| `CAPMESH_RECORD_MAX_SPOOL_SIZE` | `--record-max-spool-size` | `0` | `0` = tắt; best-effort cap toàn root (normal + continuous + logs + quarantine) |
+| `CAPMESH_RECORD_GUARD_INTERVAL` | `--record-guard-interval` | `2s` | Chu kỳ refresh `statfs`; `max_staleness = 3 × interval` (fail-closed khi stale) |
+| `CAPMESH_RECORD_ACCOUNTING_INTERVAL` | `--record-accounting-interval` | `30s` | Chu kỳ background root accounting (giới hạn chi phí scan) |
 
 Thử buffer 256KiB, 1MiB và 4MiB; không tăng buffer mặc định trước khi có số đo.
 Giới hạn tổng writer buffer memory và số recorder active. Validate duration,
 buffer size, segment size và resource budget khi khởi động; preserve semantics
 các cấu hình cũ, bao gồm rotation disabled cho normal capture nếu vẫn hỗ trợ.
+
+- **Giải phóng page cache trên Linux `cgroup v1` (`P5-05`):** Trên kernel Linux dùng
+  `cgroup v1` (như RHEL 8.10), file page cache của segment vừa finalize được tính thẳng
+  vào `memory.usage_in_bytes` của pod. Khi `CAPMESH_RECORD_DROP_PAGE_CACHE=true` (và
+  archive `5B` không cần đọc lại ngay), gọi `unix.Fadvise(fd, 0, 0, unix.FADV_DONTNEED)`
+  **sau** `file.Sync()` và **trước** `file.Close()`. Lỗi `fadvise` chỉ ghi cảnh báo/metric
+  (best-effort hint), không làm fail durability vì `fsync` đã thành công trước đó. Đo riêng
+  ảnh hưởng CPU/RSS/`memcg` ở `5A-2` trước khi cân nhắc bật mặc định.
 
 - `Flush`: đẩy user-space buffer vào OS, chưa xác nhận bền trên storage.
 - `Sync`: flush trước, gọi file sync theo lịch; ghi nhận offset/thời điểm sync
@@ -247,20 +314,37 @@ drain, mọi finalize và checkpoint cuối thành công. Lỗi checkpoint cuố
 vào final status/API/metrics (FAILED hoặc PARTIAL theo quality), không chỉ log rồi
 vẫn tăng completed{status="COMPLETED"} như code hiện tại.
 
-Helper durable metadata dùng chung cho manifest và recovery desired state,
-version/generation rõ ràng. Hỗ trợ production Linux; platform test khác phải
-phân biệt unsupported durability với success, không bỏ qua lỗi sync âm thầm.
+Helper durable metadata dùng chung cho manifest, recovery desired state và
+`internal/adapter/logrecording`, version/generation rõ ràng, **encode compact JSON**
+(thay `json.MarshalIndent` ở `manager.go:941` để giảm ~30–40% dung lượng và allocation
+mỗi lần rotate). Tách rõ build tag để phát triển/chạy `-race` trên Windows vẫn xanh:
+- `durability_linux.go` (`//go:build linux`): `unix.Flock`, `syncDir(parent)` mở `O_RDONLY|O_DIRECTORY` + `Sync()`, `unix.Statfs`, `unix.Fadvise`.
+- `durability_other.go` (`//go:build !linux`): ghi temp → `file.Sync()` → atomic replace, trả cờ/log rõ ràng `durability_platform_limited` cho `dirSync`/`flock`/`statfs` thay vì giả vờ durable trên Linux.
+
+Đồng thời sửa dứt điểm 3 lỗi đã phát hiện (`P5-03`):
+- `finishSegment` (`manager.go:693-758`): gán `r.file = nil`, `r.writer = nil` **ngay khi đã gọi `Close()`** (kể cả nhánh `Flush`/`Sync`/`Rename` lỗi) để `complete()` không gọi `finishSegment` lần 2 lên fd đã đóng; xóa wrapper `countingWriter` thừa (`manager.go:626`).
+- `readSessionMetadata` (`catalog.go:259-271`): **đọc `metadata.json` trước**, chỉ fallback `metadata.json.part` khi `metadata.json` chưa tồn tại (session đang chạy hoặc crash trước khi finalize).
+- `complete()` (`manager.go:760-797`): khi `writeMetadata(true)` lỗi thì đổi `status` thành `"FAILED"` (cập nhật `r.finalStatus`, `r.finalError`, metric `completed{status="FAILED"}`) nhưng **giữ nguyên `DrainVerified` / `DrainNote`** đã được Phase 4 ghi nhận trước đó.
 
 Nếu manifest commit lỗi sau file rename, không xóa finalized file để che lỗi.
 Recovery phải reconcile orphan file với manifest theo segment ID, kiểm tra
 PCAPNG và adopt/quarantine, không upload hai lần hoặc suy metadata chỉ từ mtime.
 
-### 5.3. Recovery và migration
+### 5.3. Recovery, shutdown và migration
 
-- Có exclusive spool-writer ownership cho record root. Một replica/RWO PVC không
-  đủ chống hai pod cùng node trong RollingUpdate; dùng Linux `flock` giữ suốt vòng
-  đời process trên root và `strategy: Recreate` cho server Deployment. Pod thứ hai
-  phải fail startup rõ ràng nếu root có owner; Recreate không thay process lock.
+- Có exclusive spool-writer ownership cho record root (dùng chung cho cả `recording` và
+  `logrecording`). Một replica/RWO PVC không đủ chống hai pod cùng node trong RollingUpdate;
+  dùng Linux `flock` giữ suốt vòng đời process trên `<record-root>/.capmesh-spool.lock` và
+  `strategy: type: Recreate` trong `deploy/base/server-deployment.yaml`. Pod thứ hai phải
+  fail startup rõ ràng nếu root có owner; `Recreate` không thay process lock.
+- **Khớp ngân sách `Shutdown` với Kubernetes (`P5-02`):** `cmd/capmesh-server/main.go:332-357`
+  đang dừng tuần tự `5s + 5s + 15s + 10s = 35s > 30s` mặc định của K8s. Chuyển sang dừng
+  `workloadLogCapture` (`15s`) và `recorderManager` (`15s`) **song song** sau khi gRPC/metrics
+  đã đóng, và đặt `terminationGracePeriodSeconds: 45` trong `deploy/base/server-deployment.yaml`.
+- **Nạp segment hiện có (`P5-03c`):** `loadExistingSegments` (`manager.go:818-869`) phải đọc
+  `metadata.json` (bảo toàn `Sequence`, `PacketCount`, `CapturedBytes`, `StartedAt`, `FinishedAt`)
+  trước rồi mới đối chiếu danh sách file thực tế trên đĩa để adopt orphan hoặc đánh lỗi file thiếu;
+  **không** đánh lại `Sequence = 1..N` chỉ dựa vào `ModTime()`.
 - Khôi phục desired state độc lập runtime recording/upload state. User stop đã
   persist thì không resume vì thấy file pending; quota-stop recorder không tự
   biến desired capture state thành STOPPED nếu policy là giữ live stream.
@@ -292,9 +376,9 @@ pending-finalize `.part`, finalized, quarantine, upload-pending và metadata.
 
 | Cấu hình dự kiến của 5A | Contract |
 | --- | --- |
-| `CAPMESH_RECORD_MIN_FREE_BYTES` / `CAPMESH_RECORD_MIN_FREE_INODES` | Headroom theo filesystem; chốt giá trị trước rollout, giữ chỗ cho finalize/error metadata |
-| `CAPMESH_RECORD_MAX_SPOOL_SIZE` | Ngưỡng stop best-effort theo accounting nếu cấu hình; không phải hard quota hay PVC capacity |
-| Guard/accounting interval và max staleness | Chốt cùng burst/writer concurrency; fail closed với recording nếu không đọc được/stale quá hạn |
+| `CAPMESH_RECORD_MIN_FREE_BYTES` / `CAPMESH_RECORD_MIN_FREE_INODES` | Mặc định `1GiB` / `10000`; headroom theo filesystem, giữ chỗ cho finalize/error metadata |
+| `CAPMESH_RECORD_MAX_SPOOL_SIZE` | Mặc định `0` (tắt); ngưỡng stop best-effort theo accounting toàn root, không phải hard quota hay PVC capacity |
+| `CAPMESH_RECORD_GUARD_INTERVAL` / `CAPMESH_RECORD_ACCOUNTING_INTERVAL` | Mặc định `2s` (`max_staleness = 6s`) / `30s`; fail-closed với recording nếu không đọc được/stale quá hạn |
 
 Kiểm tra khi admission/open/rotate và trước batch/flush theo guard contract;
 cache statfs có max staleness để không syscall mỗi packet. Background scanner
@@ -439,12 +523,17 @@ verified chỉ chứng minh object đúng content local. Giữ format/catalog hi
 đọc được, bổ sung schema/version và trường quality/error/archive có kế hoạch
 compatibility; không đổi ý nghĩa `COMPLETED` âm thầm.
 
-Correct graceful stop là điều kiện nghiệm thu correctness độc lập Phase 4:
-agent producer phải dừng/drain và server không `CloseSession()` trước khi nhận
-hết phần input đã cam kết hoặc hết deadline. Combined stream ordering một mình
-không đảm bảo điều đó. Khi Phase 4 split đã có thì dùng barrier contract; nếu
-chưa có, sửa stop/drain combined hoặc báo partial khi không chứng minh được
-input đã hết. Không gọi local finalize là bằng chứng capture đầy đủ.
+**Kế thừa graceful stop/drain từ Phase 4 (`0.4.0` — `P5-06`):** Điều kiện
+input stop/drain độc lập đã được hoàn tất ở `CapMesh 0.4.0` (`stop_drain_v1` cho
+`combined`, `SourceBarrier`/`SourceBarrierAck` cho `split`, và
+`ports.RecordingIntegrityMarker` ghi `drain_verified` / `drain_note` trước
+`CloseSession`). Phase 5 tái sử dụng nguyên vẹn hợp đồng này:
+- Local finalize thành công **không** tự suy ra capture đầy đủ; `COMPLETED` đòi hỏi
+  cả input không `incomplete`/`dropped` lẫn mọi segment finalize và `writeMetadata(true)` cuối thành công.
+- Khi agent là bản legacy `0.3.3` (`drain_verified=false, drain_note="legacy_agent_no_drain"`),
+  Phase 5 giữ nguyên trường đó trong manifest mới.
+- Nếu lỗi xảy ra ở `writeMetadata(true)` cuối hoặc handoff finalize deadline, status cuối
+  phải là `FAILED`/`PARTIAL` nhưng vẫn bảo toàn `drain_verified`/`drain_note` để truy vết.
 
 ## 9. Metrics và report
 
@@ -472,6 +561,21 @@ stream mode, durability configuration và storage/device information.
 Report ghi batch occupancy, codec/retention model, guard/headroom, metadata caps,
 inline/handoff mode và finalize queue caps để tái lập. Không bắt buộc CI/dashboard.
 
+### 9.1. Danh mục metric Prometheus bổ sung (kế thừa 24 metric hiện có trong `recording/metrics.go`)
+
+- `capmesh_recording_stage_errors_total{stage="write|flush|sync|close|rename|dir_sync|manifest|fadvise|prune"}`
+- `capmesh_recording_rotation_duration_seconds` *(toàn chu kỳ finalize + prune + manifest + open)*
+- `capmesh_recording_manifest_bytes` *(gauge/histogram)* & `capmesh_recording_manifest_write_duration_seconds`
+- `capmesh_recording_unsynced_bytes` & `capmesh_recording_unsynced_age_seconds` *(gauge độ trễ durability thực tế)*
+- `capmesh_recording_memory_admitted_bytes` & `capmesh_recording_queue_retained_bytes` & `capmesh_recording_arena_detach_copies_total`
+- `capmesh_recording_admission_rejected_total{reason="memory_budget|max_active|free_bytes|free_inodes|spool_size|guard_stale|normal_quota"}`
+- `capmesh_recording_stopped_total{reason="max_session_size|max_segments|queue_overflow|free_bytes|free_inodes|spool_size|guard_stale|io_error|handoff_timeout"}`
+- `capmesh_spool_accounted_bytes{category="normal|continuous|logs|part|quarantine|metadata|upload_pending"}` & `capmesh_spool_accounting_age_seconds`
+- `capmesh_spool_fs_free_bytes` & `capmesh_spool_fs_free_inodes` & `capmesh_spool_guard_age_seconds`
+- `capmesh_recording_quarantined_files_total` & `capmesh_recording_quarantined_bytes`
+- *(Chỉ khi bật handoff `5A-2`)* `capmesh_recording_finalizer_queue_depth`, `capmesh_recording_finalizer_queue_bytes`, `capmesh_recording_finalizer_wait_seconds`
+- *(Chỉ khi bật `5B`)* `capmesh_archive_pending_jobs`, `capmesh_archive_pending_bytes`, `capmesh_archive_upload_duration_seconds`, `capmesh_archive_errors_total{reason}`, `capmesh_archive_evicted_bytes_total`
+
 ## 10. Kiểm thử, benchmark và cổng nghiệm thu
 
 ### 10.1. Correctness và fault tests
@@ -490,7 +594,11 @@ inline/handoff mode và finalize queue caps để tái lập. Không bắt buộ
 - [ ] Normal cleanup, continuous prune và startup cleanup cùng bảo vệ upload lease/pending state.
 - [ ] Symlink/path escape và file ngoài root không bị cleanup/upload.
 - [ ] Stop/drain input và slow recorder không tạo false COMPLETED.
-- [ ] Hai pod/process cùng root bị fence; rolling restart không có hai writer.
+- [ ] `readSessionMetadata` ưu tiên `metadata.json` hơn `metadata.json.part`; `finishSegment` không gọi `Close()`/trả `ErrClosed` đè lỗi gốc; `loadExistingSegments` giữ đúng `Sequence`/`PacketCount`/`CapturedBytes` từ `metadata.json`.
+- [ ] `CreateSession` phân biệt đúng: `normal-total` reject không side-effect; vượt memory admission/`statfs` guard tạo phiên live-only degraded (`recording_status`), trừ khi `require_recording=true`; `disable_recording=true` bỏ qua recorder sạch.
+- [ ] Parallel shutdown `workloadLogCapture` + `recorderManager` nằm trong `terminationGracePeriodSeconds: 45`.
+- [ ] Hai pod/process cùng root bị fence (`flock`); rolling restart (`Recreate`) không có hai writer.
+- [ ] Nếu thử `FADV_DONTNEED` (`5A-2`): chỉ chạy sau `file.Sync()`, lỗi hint không làm fail finalize, đo `memcg` page cache trước/sau trên Linux `cgroup v1`.
 - [ ] Nếu thử handoff: ownership không overlap, sequence/manifest không race, count/byte/FD cap gồm active + queued + in-flight.
 - [ ] Nếu thử handoff: session accounting gồm committed/pending/active, không vượt max-session-size ngoài encoded overshoot đã chốt vì commit chậm.
 - [ ] Nếu thử handoff: queue đầy, fsync treo/chậm/lỗi, stop deadline và crash tại seal/enqueue/commit không mất descriptor hoặc false COMPLETED.
@@ -513,9 +621,9 @@ inline/handoff mode và finalize queue caps để tái lập. Không bắt buộ
    và time-to-overflow thực tế. Không kết luận bottleneck từ link speed hay defaults.
 3. Nếu finalize stall đóng góp đáng kể vào overflow/SLO: thử bounded handoff tại
    segment size cũ. Nếu không có evidence hoặc disk đã bão hòa, giữ inline và ghi
-   handoff deferred/NO-GO. Sau đó thử rotation size riêng, rồi buffer 1/4MiB và
-   PCAPNG name/clock quick win riêng. Mỗi candidate chỉ đổi một yếu tố; giữ codec,
-   capture, stream mode, disk, load và queue budget cố định. Rotation size thay đổi
+   handoff deferred/NO-GO. Sau đó thử riêng từng candidate: `FADV_DONTNEED` (`cgroup v1`
+   page cache), rotation size, buffer `1/4MiB` và PCAPNG name/clock quick win. Mỗi candidate
+   chỉ đổi một yếu tố; giữ codec, capture, stream mode, disk, load và queue budget cố định. Rotation size thay đổi
    finalize-induced sync frequency nên report durability thực tế riêng, không chỉ
    giữ periodic sync 10s rồi coi mọi recovery-point budget giống nhau.
 4. Đo đủ write → flush → sync → finalize/recovery; không chỉ benchmark buffered
@@ -569,26 +677,29 @@ chỉ ghi implementation complete, chưa nghiệm thu hiệu năng/durability.
 
 ## 11. Thứ tự bàn giao và rollout
 
-### 11.1. Thứ tự triển khai
+### 11.1. Thứ tự triển khai (tách mốc `5A-1` → `5A-2` → `5B`)
 
-1. **Correctness/memory trước tuning:** giữ số đo nguyên trạng làm reference;
-   atomic/durable metadata/recovery, completion lỗi đúng, input stop/drain,
-   `Recreate` + root `flock`, admission/queue memory bounds và fault harness.
-   Các fix này không phải chờ chứng minh bottleneck storage.
-2. **Control baseline:** thêm stage metrics tối thiểu, đo lại sau fixes; chốt
-   durability/SLO/resource budget, rotation/finalize stall và batch occupancy.
-3. **5A performance có điều kiện:** handoff nếu có evidence → rotation size →
-   buffer → PCAPNG quick win; đo riêng từng candidate và giữ inline nếu handoff
-   không đạt gate. Tách commit correctness khỏi tuning.
-4. **5A capacity/recovery và vận hành:** free-space/inode guard, accounting nền,
-   headroom/stop policy, metadata cap, quarantine/import/delete intent và cleanup
-   guard. ConfigMap/resource validation, disk instructions và catalog compatibility;
-   không rollout rộng trước khi các guard và cổng 5A đạt. Disk reservation/phân trang
-   chỉ mở scope riêng khi có evidence, không là dependency nghiệm thu 5A.
-5. **5B nếu được chọn:** SDK/ports, durable upload state, workers/checksum,
-   guarded local eviction, endpoint fault tests và cổng backend acceptance.
-6. **Rollout:** canary local-only trước; archive enabled riêng sau khi 5A ổn định,
-   đo cạnh tranh upload/write, rồi mới mở rộng workload.
+1. **Mốc `5A-1a` — Correctness, crash safety & shutdown:** helper `durableWriteFile` +
+   `dirSync` (build tag `linux` / `!linux`, compact JSON, dùng chung cho `logrecording`),
+   sửa false `COMPLETED` (giữ `drain_verified`/`drain_note`), vá 3 bug
+   `readSessionMetadata`/`finishSegment`/`loadExistingSegments` + bỏ `countingWriter`,
+   `flock` root + `strategy: Recreate` + parallel shutdown (`terminationGracePeriodSeconds: 45`),
+   quarantine `.part`, durable delete intent, và fault/crash harness.
+2. **Mốc `5A-1b` — Memory admission, guards & API options:** byte/retained-backing caps +
+   `v2` arena copy-detach, hợp đồng `CreateSession` live-only degraded (`disable_recording` /
+   `require_recording`, giữ reject cho `normal-total`), `statfs` free-space/inode guard,
+   background root accounting, `CAPMESH_RECORD_MAX_SEGMENTS=4096`, expose 4 flag
+   `buffer/flush/sync`, stage metrics (Mục 9.1) và cleanup eligibility guard thống nhất.
+3. **Mốc `5A-2` — Control baseline & tuning có cổng Go/No-Go:** đo baseline nguyên trạng
+   và control baseline sau `5A-1` trên cụm K8s thực (long-run vượt RAM, `50k`/`100k pps`,
+   `cgroup v1`). Thử riêng từng candidate: `FADV_DONTNEED` → `bounded finalizer handoff`
+   *(chỉ code/bật nếu có evidence)* → `segment size` → `write buffer (1/4MiB)` →
+   `PCAPNG name/clock quick win`. Tách commit correctness (`5A-1`) khỏi tuning (`5A-2`).
+4. **Mốc `5B` *(tùy chọn, chỉ khi có endpoint S3/MinIO)*:** SDK vendored, durable upload
+   state, bounded workers/checksum verification, guarded local eviction, outage fault tests
+   và cổng backend acceptance.
+5. **Rollout:** canary `5A` local-only trước (gắn tag dòng `0.5.x`); `5B` bật riêng sau
+   khi `5A` ổn định, đo cạnh tranh upload/write, rồi mới mở rộng workload.
 
 Giữ flags cũ và default chưa chứng minh an toàn. Rollback buffer/config bằng
 rollout có graceful shutdown. Metadata/manifest mới phải có phương án đọc/import

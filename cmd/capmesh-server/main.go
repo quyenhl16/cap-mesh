@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 	metricadapter "github.com/quyenhl16/cap-mesh/internal/adapter/metrics"
 	"github.com/quyenhl16/cap-mesh/internal/adapter/observability"
 	"github.com/quyenhl16/cap-mesh/internal/adapter/recording"
+	"github.com/quyenhl16/cap-mesh/internal/adapter/storageio"
 	appcontinuous "github.com/quyenhl16/cap-mesh/internal/application/continuous"
 	applogcapture "github.com/quyenhl16/cap-mesh/internal/application/logcapture"
 	appsession "github.com/quyenhl16/cap-mesh/internal/application/session"
@@ -144,14 +146,32 @@ func main() {
 	agents := grpcserver.NewAgentRegistry()
 	agents.SetMetrics(serverMetrics)
 	agents.StartWatchdog(ctx, *agentHeartbeatTimeout)
+	var spoolLock *storageio.SpoolLock
 	var captureRecorder ports.CaptureRecorder
 	var recorderManager *recording.Manager
 	if *recordDirectory != "" {
+		if !storageio.PlatformDurabilitySupported() {
+			logger.Warn("platform storage durability is limited", "detail", storageio.PlatformDurabilityNote())
+		}
+		spoolLock, err = storageio.AcquireSpoolLock(*recordDirectory)
+		if err != nil {
+			logger.Error("acquire spool root lock failed", "directory", *recordDirectory, "error", err)
+			os.Exit(1)
+		}
+		defer func() {
+			if closeErr := spoolLock.Close(); closeErr != nil {
+				logger.Error("release spool root lock failed", "path", spoolLock.Path(), "error", closeErr)
+			}
+		}()
+		logger.Info("acquired exclusive spool root lock", "path", spoolLock.Path())
 		recordingMetrics := recording.NewMetrics(registry)
 		recorderManager, err = recording.NewManager(recording.Config{Directory: *recordDirectory, SegmentSize: segmentSize, MaxSessionSize: maxSessionSize, MaxNormalTotal: maxNormalTotal, QueueSize: *recordQueueSize, FlushInterval: time.Second, SyncInterval: 10 * time.Second}, packetService, logger, recordingMetrics)
 		if err != nil {
 			logger.Error("initialize capture recording failed", "error", err)
 			os.Exit(1)
+		}
+		if reconcileErr := recorderManager.ReconcileStartup(context.Background()); reconcileErr != nil {
+			logger.Warn("reconcile prior storage delete intents encountered errors", "error", reconcileErr)
 		}
 		captureRecorder = recorderManager
 		logger.Info("server-side capture recording enabled", "directory", *recordDirectory, "segment_size", segmentSize, "max_session_size", maxSessionSize, "max_normal_total_size", maxNormalTotal, "queue_size", *recordQueueSize)
@@ -341,18 +361,35 @@ func main() {
 	if pprofServer != nil {
 		_ = pprofServer.Shutdown(shutdownCtx)
 	}
+	var logStop, recStop func(context.Context) error
 	if workloadLogCapture != nil {
-		logCtx, logCancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer logCancel()
-		if err := workloadLogCapture.Shutdown(logCtx); err != nil {
-			logger.Error("workload log capture shutdown failed", "error", err)
-		}
+		logStop = workloadLogCapture.Shutdown
 	}
 	if recorderManager != nil {
-		recordingCtx, recordingCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer recordingCancel()
-		if err := recorderManager.Shutdown(recordingCtx); err != nil {
-			logger.Error("capture recording shutdown failed", "error", err)
-		}
+		recStop = recorderManager.Shutdown
 	}
+	// Run storage shutdowns concurrently so worst-case total drain (5s gRPC +
+	// 5s HTTP + 15s storage = 25s) stays well within terminationGracePeriodSeconds (45s).
+	shutdownStorageParallel(15*time.Second, logStop, recStop, logger)
+}
+
+func shutdownStorageParallel(timeout time.Duration, logStop, recStop func(context.Context) error, logger *slog.Logger) {
+	var wg sync.WaitGroup
+	run := func(name string, fn func(context.Context) error) {
+		if fn == nil {
+			return
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), timeout)
+			defer cancel()
+			if err := fn(ctx); err != nil && logger != nil {
+				logger.Error(name+" shutdown failed", "error", err)
+			}
+		}()
+	}
+	run("workload log capture", logStop)
+	run("capture recording", recStop)
+	wg.Wait()
 }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/quyenhl16/cap-mesh/internal/adapter/pcapng"
+	"github.com/quyenhl16/cap-mesh/internal/adapter/storageio"
 	"github.com/quyenhl16/cap-mesh/internal/core/domain"
 	"github.com/quyenhl16/cap-mesh/internal/core/ports"
 )
@@ -30,10 +31,19 @@ type Config struct {
 	QueueSize      int
 	FlushInterval  time.Duration
 	SyncInterval   time.Duration
+	// LockRoot acquires an exclusive spool lock (<Directory>/.capmesh-spool.lock)
+	// for the lifetime of the Manager (released in Shutdown). When the server
+	// acquires a shared process lock across recording and logrecording, leave
+	// LockRoot false on individual adapters.
+	LockRoot bool
+	// FileOps optionally injects filesystem durability hooks for fault testing.
+	FileOps *storageio.FileOps
 }
 
 type Manager struct {
 	config     Config
+	ops        *storageio.FileOps
+	spoolLock  *storageio.SpoolLock
 	packets    ports.PacketPublisher
 	logger     *slog.Logger
 	metrics    *Metrics
@@ -48,9 +58,13 @@ type Manager struct {
 }
 
 const (
-	desiredRunning = "RUNNING"
-	desiredStopped = "STOPPED"
-	recoveryFile   = "capture-recovery.json"
+	desiredRunning             = "RUNNING"
+	desiredStopped             = "STOPPED"
+	recoveryFile               = "capture-recovery.json"
+	segmentStateFinalizedLocal = "FINALIZED_LOCAL"
+	quarantineDirName          = "quarantine"
+	deleteIntentFile           = ".delete-intent.json"
+	cleanupIntentFile          = ".cleanup-intent.json"
 )
 
 type recoveryMetadata struct {
@@ -83,6 +97,8 @@ type metadata struct {
 	Rolling          bool                   `json:"rolling,omitempty"`
 	RunID            string                 `json:"run_id,omitempty"`
 	Segments         []segmentMetadata      `json:"segments"`
+	Quarantined      []quarantinedFile      `json:"quarantined,omitempty"`
+	QuarantinedBytes int64                  `json:"quarantined_bytes,omitempty"`
 }
 
 type segmentMetadata struct {
@@ -93,28 +109,46 @@ type segmentMetadata struct {
 	CapturedBytes uint64    `json:"captured_bytes"`
 	StartedAt     time.Time `json:"started_at"`
 	FinishedAt    time.Time `json:"finished_at"`
+	State         string    `json:"state,omitempty"`
+	Reconciled    bool      `json:"reconciled,omitempty"`
+}
+
+type quarantinedFile struct {
+	File          string    `json:"file"`
+	OriginalName  string    `json:"original_name"`
+	Size          int64     `json:"size"`
+	Reason        string    `json:"reason"`
+	QuarantinedAt time.Time `json:"quarantined_at"`
+}
+
+type deleteIntent struct {
+	SchemaVersion int       `json:"schema_version"`
+	Target        string    `json:"target"`
+	SessionID     string    `json:"session_id,omitempty"`
+	Size          int64     `json:"size,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 type sessionRecorder struct {
-	config       Config
-	sessionDir   string
-	subscription ports.PacketSubscription
-	context      context.Context
-	cancel       context.CancelFunc
-	logger       *slog.Logger
-	metrics      *Metrics
-	metadata     metadata
-	sequence     int
-	file         *os.File
-	counter      *countingWriter
-	writer       *pcapng.Writer
-	segmentStart time.Time
-	segmentPkts  uint64
-	segmentBytes uint64
-	rolling      bool
-	runID        string
-	retainedSize atomic.Int64
-	segmentCount atomic.Int64
+	config           Config
+	ops              *storageio.FileOps
+	sessionDir       string
+	subscription     ports.PacketSubscription
+	context          context.Context
+	cancel           context.CancelFunc
+	logger           *slog.Logger
+	metrics          *Metrics
+	metadata         metadata
+	sequence         int
+	file             *os.File
+	writer           *pcapng.Writer
+	segmentStart     time.Time
+	segmentPkts      uint64
+	segmentBytes     uint64
+	rolling          bool
+	runID            string
+	retainedSize     atomic.Int64
+	segmentCount     atomic.Int64
 	finalStatus      string
 	finalError       string
 	queueDepth       int
@@ -126,17 +160,6 @@ type sessionRecorder struct {
 }
 
 var _ ports.RecordingIntegrityMarker = (*Manager)(nil)
-
-type countingWriter struct {
-	file *os.File
-	n    int64
-}
-
-func (w *countingWriter) Write(value []byte) (int, error) {
-	n, err := w.file.Write(value)
-	w.n += int64(n)
-	return n, err
-}
 
 var safeSessionID = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
@@ -164,10 +187,38 @@ func NewManager(config Config, packets ports.PacketPublisher, logger *slog.Logge
 		logger = slog.Default()
 	}
 	config.Directory = root
+	var lock *storageio.SpoolLock
+	if config.LockRoot {
+		lock, err = storageio.AcquireSpoolLock(root)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if metrics != nil {
 		metrics.queueCapacity.Set(float64(config.QueueSize))
 	}
-	return &Manager{config: config, packets: packets, logger: logger, metrics: metrics, active: make(map[string]*sessionRecorder), completed: make(map[string]domain.RecordingUsage), recovery: make(map[string]string)}, nil
+	return &Manager{config: config, ops: config.FileOps, spoolLock: lock, packets: packets, logger: logger, metrics: metrics, active: make(map[string]*sessionRecorder), completed: make(map[string]domain.RecordingUsage), recovery: make(map[string]string)}, nil
+}
+
+// ReconcileStartup completes any durable delete intents left on disk after an
+// abrupt process crash. Safe to invoke idempotently at server startup.
+func (m *Manager) ReconcileStartup(ctx context.Context) error {
+	m.storageMu.Lock()
+	defer m.storageMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	var errs error
+	if err := m.reconcileCleanupIntent(); err != nil {
+		errs = errors.Join(errs, err)
+	}
+	contDir := filepath.Join(m.config.Directory, "continuous")
+	if info, statErr := os.Stat(contDir); statErr == nil && info.IsDir() {
+		if err := reconcileSegmentDeleteIntent(contDir, m.ops, m.logger); err != nil {
+			errs = errors.Join(errs, err)
+		}
+	}
+	return errs
 }
 
 // RecoverableSessions returns sessions whose persisted desired state is still
@@ -228,7 +279,7 @@ func (m *Manager) SetSessionDesiredState(sessionID, desired string) error {
 	}
 	state.DesiredState = desired
 	state.Generation++
-	return writeRecovery(path, state)
+	return writeRecoveryWithOps(m.ops, path, state)
 }
 
 func (m *Manager) OnComplete(handler func(string, string, string)) {
@@ -339,6 +390,7 @@ func (m *Manager) Start(session domain.Session) error {
 	}
 	recorder := &sessionRecorder{
 		config:       m.config,
+		ops:          m.ops,
 		sessionDir:   sessionDir,
 		subscription: subscription,
 		context:      ctx,
@@ -388,7 +440,7 @@ func (m *Manager) Start(session domain.Session) error {
 		state.Generation = previous.Generation + 1
 	}
 	state.Session.Status = domain.SessionRunning
-	if err := writeRecovery(recoveryPath, state); err != nil {
+	if err := writeRecoveryWithOps(m.ops, recoveryPath, state); err != nil {
 		cancel()
 		_ = recorder.finishSegment(true)
 		return fail(fmt.Errorf("persist capture recovery state: %w", err))
@@ -445,10 +497,21 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	}()
 	select {
 	case <-done:
-		return nil
+		return m.releaseLock()
 	case <-ctx.Done():
-		return ctx.Err()
+		return errors.Join(ctx.Err(), m.releaseLock())
 	}
+}
+
+func (m *Manager) releaseLock() error {
+	m.mu.Lock()
+	lock := m.spoolLock
+	m.spoolLock = nil
+	m.mu.Unlock()
+	if lock == nil {
+		return nil
+	}
+	return lock.Close()
 }
 
 func (r *sessionRecorder) run() {
@@ -577,6 +640,7 @@ func (r *sessionRecorder) writeBatch(batch domain.PacketBatch) (limitReached boo
 		r.metrics.writeDuration.Observe(time.Since(started).Seconds())
 		if err != nil {
 			r.metrics.writeErrors.Inc()
+			r.metrics.observeStageError("write")
 		}
 	}()
 	var capturedBytes uint64
@@ -623,8 +687,7 @@ func (r *sessionRecorder) openSegment() error {
 		return fmt.Errorf("create recording segment: %w", err)
 	}
 	r.file = file
-	r.counter = &countingWriter{file: file}
-	r.writer = pcapng.NewWriter(r.counter, 4096, r.config.FlushInterval)
+	r.writer = pcapng.NewWriter(file, 4096, r.config.FlushInterval)
 	r.segmentStart = time.Now().UTC()
 	r.segmentPkts = 0
 	r.segmentBytes = 0
@@ -641,6 +704,7 @@ func (r *sessionRecorder) flush() (err error) {
 			r.metrics.flushDuration.Observe(time.Since(started).Seconds())
 			if err != nil {
 				r.metrics.writeErrors.Inc()
+				r.metrics.observeStageError("flush")
 			}
 		}
 	}()
@@ -661,7 +725,10 @@ func (r *sessionRecorder) sync() (err error) {
 		return err
 	}
 	if r.file != nil {
-		err = r.file.Sync()
+		err = r.ops.SyncFileHandle(r.file)
+		if err != nil {
+			r.metrics.observeStageError("sync")
+		}
 		return err
 	}
 	return nil
@@ -676,6 +743,12 @@ func (r *sessionRecorder) reachedSessionLimit() bool {
 }
 
 func (r *sessionRecorder) rotate() error {
+	started := time.Now()
+	defer func() {
+		if r.metrics != nil {
+			r.metrics.rotationDuration.Observe(time.Since(started).Seconds())
+		}
+	}()
 	if err := r.finishSegment(false); err != nil {
 		return err
 	}
@@ -703,36 +776,54 @@ func (r *sessionRecorder) finishSegment(partial bool) (err error) {
 			}
 		}
 	}()
-	partPath := r.file.Name()
-	if r.segmentPkts == 0 {
-		_ = r.file.Close()
+	file := r.file
+	writer := r.writer
+	partPath := file.Name()
+	clearActive := func() {
 		r.file = nil
 		r.writer = nil
-		r.counter = nil
-		if err := os.Remove(partPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+	}
+	if r.segmentPkts == 0 {
+		_ = r.ops.CloseFileHandle(file)
+		clearActive()
+		if err := r.ops.RemoveDurable(partPath); err != nil {
+			r.metrics.observeStageError("prune")
 			return fmt.Errorf("remove empty recording segment: %w", err)
 		}
 		return nil
 	}
-	if err := r.writer.Flush(); err != nil {
-		_ = r.file.Close()
+	if err := writer.Flush(); err != nil {
+		_ = r.ops.CloseFileHandle(file)
+		clearActive()
+		r.metrics.observeStageError("flush")
 		return err
 	}
-	if err := r.file.Sync(); err != nil {
-		_ = r.file.Close()
+	if err := r.ops.SyncFileHandle(file); err != nil {
+		_ = r.ops.CloseFileHandle(file)
+		clearActive()
+		r.metrics.observeStageError("sync")
 		return fmt.Errorf("sync recording segment: %w", err)
 	}
-	if err := r.file.Close(); err != nil {
+	clearActive()
+	if err := r.ops.CloseFileHandle(file); err != nil {
+		r.metrics.observeStageError("close")
 		return fmt.Errorf("close recording segment: %w", err)
 	}
 	finishedAt := time.Now().UTC()
 	name := r.segmentName(false, partial)
 	finalPath := filepath.Join(r.sessionDir, name)
-	if err := os.Rename(partPath, finalPath); err != nil {
+	if err := r.ops.RenameFile(partPath, finalPath); err != nil {
+		r.metrics.observeStageError("rename")
 		return fmt.Errorf("finalize recording segment: %w", err)
+	}
+	if err := r.ops.SyncDirectory(r.sessionDir); err != nil {
+		// Intentionally retain finalPath on disk for startup reconciliation.
+		r.metrics.observeStageError("dir_sync")
+		return fmt.Errorf("sync recording segment directory: %w", err)
 	}
 	info, err := os.Stat(finalPath)
 	if err != nil {
+		r.metrics.observeStageError("rename")
 		return fmt.Errorf("stat recording segment: %w", err)
 	}
 	r.metadata.TotalFileSize += info.Size()
@@ -744,6 +835,7 @@ func (r *sessionRecorder) finishSegment(partial bool) (err error) {
 		CapturedBytes: r.segmentBytes,
 		StartedAt:     r.segmentStart,
 		FinishedAt:    finishedAt,
+		State:         segmentStateFinalizedLocal,
 	})
 	if r.metrics != nil {
 		r.metrics.segments.Inc()
@@ -751,40 +843,52 @@ func (r *sessionRecorder) finishSegment(partial bool) (err error) {
 	}
 	r.retainedSize.Store(r.metadata.TotalFileSize)
 	r.segmentCount.Store(int64(len(r.metadata.Segments)))
-	r.file = nil
-	r.writer = nil
-	r.counter = nil
 	return nil
 }
 
 func (r *sessionRecorder) complete(status, message string, partial bool) {
+	// Always snapshot Phase 4 drain verification flags so they are preserved
+	// even if shutdown, write failure, or final checkpoint error flips status.
+	r.integrityMu.Lock()
+	if r.drainVerified || r.drainNote != "" {
+		r.metadata.DrainVerified = r.drainVerified
+		r.metadata.DrainNote = r.drainNote
+	}
+	r.integrityMu.Unlock()
+
+	appendErr := func(detail string) {
+		if detail == "" {
+			return
+		}
+		if message == "" {
+			message = detail
+		} else {
+			message += "; " + detail
+		}
+	}
 	if err := r.finishSegment(partial); err != nil {
 		status = "FAILED"
-		if message == "" {
-			message = err.Error()
-		} else {
-			message += "; " + err.Error()
-		}
+		appendErr(err.Error())
 	}
 	if r.rolling {
 		if err := r.pruneOldest(0); err != nil {
 			status = "FAILED"
-			if message == "" {
-				message = err.Error()
-			} else {
-				message += "; " + err.Error()
-			}
+			appendErr(err.Error())
 		}
 	}
 	finishedAt := time.Now().UTC()
 	r.metadata.Status = status
 	r.metadata.Error = message
 	r.metadata.FinishedAt = &finishedAt
-	r.finalStatus = status
-	r.finalError = message
 	if err := r.writeMetadata(true); err != nil {
+		status = "FAILED"
+		appendErr("finalize metadata: " + err.Error())
+		r.metadata.Status = status
+		r.metadata.Error = message
 		r.logger.Error("finalize recording metadata failed", "session_id", r.metadata.SessionID, "error", err)
 	}
+	r.finalStatus = status
+	r.finalError = message
 	if r.metrics != nil {
 		r.metrics.active.Dec()
 		r.metrics.completed.WithLabelValues(status).Inc()
@@ -816,56 +920,298 @@ func (r *sessionRecorder) segmentName(part, partial bool) string {
 }
 
 func (r *sessionRecorder) loadExistingSegments() error {
+	if err := reconcileSegmentDeleteIntent(r.sessionDir, r.ops, r.logger); err != nil {
+		return fmt.Errorf("reconcile delete intent: %w", err)
+	}
+	previous, hasPrevious := readSessionMetadata(r.sessionDir)
+
 	entries, err := os.ReadDir(r.sessionDir)
 	if err != nil {
 		return fmt.Errorf("scan recording directory: %w", err)
 	}
-	var segments []segmentMetadata
 	currentPrefix := "capture-"
 	if r.rolling {
 		currentPrefix = "trace-" + r.runID + "-"
 	}
+	updateSeqFromName := func(name string) {
+		if !strings.HasPrefix(name, currentPrefix) {
+			return
+		}
+		remainder := strings.TrimPrefix(name, currentPrefix)
+		if dot := strings.IndexByte(remainder, '.'); dot >= 0 {
+			remainder = remainder[:dot]
+		}
+		if seq, parseErr := strconv.Atoi(remainder); parseErr == nil && seq > r.sequence {
+			r.sequence = seq
+		}
+	}
+
+	quarantinedByRel := make(map[string]quarantinedFile)
+	var quarantined []quarantinedFile
+	if hasPrevious {
+		for _, q := range previous.Quarantined {
+			rel := filepath.ToSlash(filepath.Clean(q.File))
+			if !strings.HasPrefix(rel, quarantineDirName+"/") || strings.Contains(rel, "..") {
+				continue
+			}
+			info, statErr := os.Stat(filepath.Join(r.sessionDir, filepath.FromSlash(rel)))
+			if statErr != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			q.File = rel
+			q.Size = info.Size()
+			quarantined = append(quarantined, q)
+			quarantinedByRel[rel] = q
+			updateSeqFromName(q.OriginalName)
+		}
+	}
+
+	diskFiles := make(map[string]os.FileInfo)
 	for _, entry := range entries {
 		name := entry.Name()
 		isRecording := strings.HasPrefix(name, "capture-") || strings.HasPrefix(name, "trace-")
+		if entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
 		if !entry.IsDir() && isRecording && strings.HasSuffix(name, ".pcapng.part") {
-			if err := os.Remove(filepath.Join(r.sessionDir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return fmt.Errorf("remove stale recording segment %s: %w", name, err)
+			updateSeqFromName(name)
+			q, qErr := r.quarantineFile(name, "stale_part_after_crash")
+			if qErr != nil {
+				return qErr
 			}
+			quarantined = append(quarantined, q)
+			quarantinedByRel[q.File] = q
 			continue
 		}
 		if entry.IsDir() || !isRecording || !strings.HasSuffix(name, ".pcapng") {
 			continue
 		}
-		info, err := entry.Info()
-		if err != nil {
-			return fmt.Errorf("stat recording segment %s: %w", name, err)
+		info, infoErr := entry.Info()
+		if infoErr != nil {
+			return fmt.Errorf("stat recording segment %s: %w", name, infoErr)
 		}
-		segments = append(segments, segmentMetadata{File: name, Size: info.Size(), StartedAt: info.ModTime().UTC(), FinishedAt: info.ModTime().UTC()})
-		if strings.HasPrefix(name, currentPrefix) {
-			remainder := strings.TrimPrefix(name, currentPrefix)
-			if dash := strings.IndexByte(remainder, '.'); dash >= 0 {
-				remainder = remainder[:dash]
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		diskFiles[name] = info
+		updateSeqFromName(name)
+	}
+
+	// Preserve existing files inside quarantine/ even if a previous crash
+	// occurred between rename into quarantine/ and manifest commit.
+	qDir := filepath.Join(r.sessionDir, quarantineDirName)
+	if qEntries, qReadErr := os.ReadDir(qDir); qReadErr == nil {
+		for _, entry := range qEntries {
+			if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
+				continue
 			}
-			if sequence, parseErr := strconv.Atoi(remainder); parseErr == nil && sequence > r.sequence {
-				r.sequence = sequence
+			rel := quarantineDirName + "/" + entry.Name()
+			if _, exists := quarantinedByRel[rel]; exists {
+				continue
 			}
+			info, infoErr := entry.Info()
+			if infoErr != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			q := quarantinedFile{
+				File:          rel,
+				OriginalName:  entry.Name(),
+				Size:          info.Size(),
+				Reason:        "recovered_quarantine_entry",
+				QuarantinedAt: info.ModTime().UTC(),
+			}
+			quarantined = append(quarantined, q)
+			quarantinedByRel[rel] = q
+			updateSeqFromName(entry.Name())
 		}
 	}
-	sort.Slice(segments, func(i, j int) bool {
-		if segments[i].FinishedAt.Equal(segments[j].FinishedAt) {
-			return segments[i].File < segments[j].File
+
+	// Load committed segments from prior metadata first, preserving exact
+	// Sequence, PacketCount, CapturedBytes, and timestamps (P5-03c).
+	var segments []segmentMetadata
+	seen := make(map[string]struct{})
+	maxSeq := 0
+	if hasPrevious {
+		for _, seg := range previous.Segments {
+			info, exists := diskFiles[seg.File]
+			if !exists {
+				continue
+			}
+			if _, dup := seen[seg.File]; dup {
+				continue
+			}
+			seen[seg.File] = struct{}{}
+			if seg.Size <= 0 {
+				seg.Size = info.Size()
+			}
+			if seg.State == "" {
+				seg.State = segmentStateFinalizedLocal
+			}
+			if seg.Sequence > maxSeq {
+				maxSeq = seg.Sequence
+			}
+			segments = append(segments, seg)
 		}
-		return segments[i].FinishedAt.Before(segments[j].FinishedAt)
+	}
+
+	// Reconcile orphan finalized .pcapng files absent from prior metadata.
+	type orphanEntry struct {
+		name string
+		info os.FileInfo
+	}
+	var orphans []orphanEntry
+	for name, info := range diskFiles {
+		if _, ok := seen[name]; !ok {
+			orphans = append(orphans, orphanEntry{name: name, info: info})
+		}
+	}
+	sort.Slice(orphans, func(i, j int) bool {
+		ti, tj := orphans[i].info.ModTime(), orphans[j].info.ModTime()
+		if ti.Equal(tj) {
+			return orphans[i].name < orphans[j].name
+		}
+		return ti.Before(tj)
 	})
-	for index := range segments {
-		segments[index].Sequence = index + 1
-		r.metadata.TotalFileSize += segments[index].Size
+	for _, orphan := range orphans {
+		fullPath := filepath.Join(r.sessionDir, orphan.name)
+		if !hasValidPCAPNGHeader(fullPath) {
+			q, qErr := r.quarantineFile(orphan.name, "invalid_orphan_pcapng")
+			if qErr != nil {
+				return qErr
+			}
+			quarantined = append(quarantined, q)
+			continue
+		}
+		maxSeq++
+		segments = append(segments, segmentMetadata{
+			Sequence:   maxSeq,
+			File:       orphan.name,
+			Size:       orphan.info.Size(),
+			StartedAt:  orphan.info.ModTime().UTC(),
+			FinishedAt: orphan.info.ModTime().UTC(),
+			State:      segmentStateFinalizedLocal,
+			Reconciled: true,
+		})
+	}
+
+	if !r.rolling && maxSeq > r.sequence {
+		r.sequence = maxSeq
+	}
+	r.metadata.TotalFileSize = 0
+	for _, seg := range segments {
+		r.metadata.TotalFileSize += seg.Size
+	}
+	if segments == nil {
+		segments = make([]segmentMetadata, 0)
 	}
 	r.metadata.Segments = segments
+	r.metadata.Quarantined = quarantined
+	r.metadata.QuarantinedBytes = 0
+	for _, q := range quarantined {
+		r.metadata.QuarantinedBytes += q.Size
+	}
 	r.retainedSize.Store(r.metadata.TotalFileSize)
 	r.segmentCount.Store(int64(len(segments)))
 	return nil
+}
+
+func (r *sessionRecorder) quarantineFile(name, reason string) (quarantinedFile, error) {
+	src := filepath.Join(r.sessionDir, name)
+	info, err := os.Stat(src)
+	if err != nil {
+		return quarantinedFile{}, fmt.Errorf("stat quarantine candidate %s: %w", name, err)
+	}
+	qDir := filepath.Join(r.sessionDir, quarantineDirName)
+	if err := os.MkdirAll(qDir, 0o750); err != nil {
+		return quarantinedFile{}, fmt.Errorf("create quarantine directory: %w", err)
+	}
+	dstName := name
+	dst := filepath.Join(qDir, dstName)
+	for suffix := 1; ; suffix++ {
+		if _, statErr := os.Stat(dst); errors.Is(statErr, os.ErrNotExist) {
+			break
+		}
+		dstName = fmt.Sprintf("%s.%d", name, suffix)
+		dst = filepath.Join(qDir, dstName)
+	}
+	if err := r.ops.RenameFile(src, dst); err != nil {
+		return quarantinedFile{}, fmt.Errorf("quarantine recording file %s: %w", name, err)
+	}
+	if err := r.ops.SyncDirectory(qDir); err != nil {
+		return quarantinedFile{}, fmt.Errorf("sync quarantine directory: %w", err)
+	}
+	if err := r.ops.SyncDirectory(r.sessionDir); err != nil {
+		return quarantinedFile{}, fmt.Errorf("sync recording directory after quarantine: %w", err)
+	}
+	if r.metrics != nil {
+		r.metrics.quarantinedFiles.Inc()
+		r.metrics.quarantinedBytes.Add(float64(info.Size()))
+	}
+	r.logger.Warn("quarantined recording file during recovery", "session_id", r.metadata.SessionID, "file", name, "quarantine_path", quarantineDirName+"/"+dstName, "size", info.Size(), "reason", reason)
+	return quarantinedFile{
+		File:          quarantineDirName + "/" + dstName,
+		OriginalName:  name,
+		Size:          info.Size(),
+		Reason:        reason,
+		QuarantinedAt: time.Now().UTC(),
+	}, nil
+}
+
+// hasValidPCAPNGHeader validates the Section Header Block (SHB) magic
+// (0x0a0d0d0a), minimum SHB length (28 bytes), and byte-order magic.
+func hasValidPCAPNGHeader(path string) bool {
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || info.Size() < 28 {
+		return false
+	}
+	var hdr [12]byte
+	if _, err := file.ReadAt(hdr[:], 0); err != nil {
+		return false
+	}
+	if hdr[0] != 0x0a || hdr[1] != 0x0d || hdr[2] != 0x0d || hdr[3] != 0x0a {
+		return false
+	}
+	le := hdr[8] == 0x4d && hdr[9] == 0x3c && hdr[10] == 0x2b && hdr[11] == 0x1a
+	be := hdr[8] == 0x1a && hdr[9] == 0x2b && hdr[10] == 0x3c && hdr[11] == 0x4d
+	return le || be
+}
+
+func reconcileSegmentDeleteIntent(sessionDir string, ops *storageio.FileOps, logger *slog.Logger) error {
+	intentPath := filepath.Join(sessionDir, deleteIntentFile)
+	data, err := os.ReadFile(intentPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var intent deleteIntent
+	if uErr := json.Unmarshal(data, &intent); uErr != nil || intent.Target == "" {
+		return ops.RemoveDurable(intentPath)
+	}
+	if filepath.Base(intent.Target) != intent.Target || strings.Contains(intent.Target, "..") || !strings.HasSuffix(intent.Target, ".pcapng") {
+		if logger != nil {
+			logger.Warn("ignoring unsafe segment delete intent", "directory", sessionDir, "target", intent.Target)
+		}
+		return ops.RemoveDurable(intentPath)
+	}
+	targetPath := filepath.Join(sessionDir, intent.Target)
+	if info, lErr := os.Lstat(targetPath); lErr == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("refusing to complete delete intent for symlink %s", intent.Target)
+		}
+		if rmErr := ops.RemoveDurable(targetPath); rmErr != nil {
+			return rmErr
+		}
+	} else if !errors.Is(lErr, os.ErrNotExist) {
+		return lErr
+	}
+	return ops.RemoveDurable(intentPath)
 }
 
 func readRecovery(path string) (recoveryMetadata, error) {
@@ -901,32 +1247,57 @@ func readRecovery(path string) (recoveryMetadata, error) {
 }
 
 func writeRecovery(path string, state recoveryMetadata) error {
-	data, err := json.MarshalIndent(state, "", "  ")
-	if err != nil {
+	return writeRecoveryWithOps(nil, path, state)
+}
+
+func writeRecoveryWithOps(ops *storageio.FileOps, path string, state recoveryMetadata) error {
+	if err := ops.WriteJSONAtomic(path, state, 0o640); err != nil {
 		return err
 	}
-	part := path + ".part"
-	if err := os.WriteFile(part, append(data, '\n'), 0o640); err != nil {
-		return err
-	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return os.Rename(part, path)
+	// Clean up any legacy .part file only after the canonical file is committed.
+	_ = ops.RemoveDurable(path + ".part")
+	return nil
 }
 
 func (r *sessionRecorder) pruneOldest(reserve int64) error {
 	if !r.rolling || r.config.MaxSessionSize <= 0 {
 		return nil
 	}
-	for r.metadata.TotalFileSize+reserve > r.config.MaxSessionSize && len(r.metadata.Segments) > 0 {
-		oldest := r.metadata.Segments[0]
+	intentPath := filepath.Join(r.sessionDir, deleteIntentFile)
+	for r.metadata.TotalFileSize+reserve > r.config.MaxSessionSize {
+		idx := -1
+		for i, seg := range r.metadata.Segments {
+			if seg.State == "" || seg.State == segmentStateFinalizedLocal {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			break
+		}
+		oldest := r.metadata.Segments[idx]
+		intent := deleteIntent{
+			SchemaVersion: 1,
+			Target:        oldest.File,
+			SessionID:     r.metadata.SessionID,
+			Size:          oldest.Size,
+			CreatedAt:     time.Now().UTC(),
+		}
+		if err := r.ops.WriteJSONAtomic(intentPath, intent, 0o640); err != nil {
+			r.metrics.observeStageError("prune")
+			return fmt.Errorf("persist delete intent for %s: %w", oldest.File, err)
+		}
 		path := filepath.Join(r.sessionDir, oldest.File)
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := r.ops.RemoveDurable(path); err != nil {
+			r.metrics.observeStageError("prune")
 			return fmt.Errorf("delete oldest continuous segment %s: %w", oldest.File, err)
 		}
 		r.metadata.TotalFileSize -= oldest.Size
-		r.metadata.Segments = r.metadata.Segments[1:]
+		r.metadata.Segments = append(r.metadata.Segments[:idx], r.metadata.Segments[idx+1:]...)
+		if err := r.ops.RemoveDurable(intentPath); err != nil {
+			r.metrics.observeStageError("prune")
+			return fmt.Errorf("clear delete intent for %s: %w", oldest.File, err)
+		}
 		if r.metrics != nil {
 			r.metrics.deletedSegments.Inc()
 			r.metrics.deletedBytes.Add(float64(oldest.Size))
@@ -937,25 +1308,36 @@ func (r *sessionRecorder) pruneOldest(reserve int64) error {
 	return nil
 }
 
-func (r *sessionRecorder) writeMetadata(final bool) error {
-	data, err := json.MarshalIndent(r.metadata, "", "  ")
+func (r *sessionRecorder) writeMetadata(final bool) (err error) {
+	started := time.Now()
+	defer func() {
+		if r.metrics != nil {
+			r.metrics.manifestWriteDuration.Observe(time.Since(started).Seconds())
+			if err != nil {
+				r.metrics.observeStageError("manifest")
+			}
+		}
+	}()
+	data, err := json.Marshal(r.metadata)
 	if err != nil {
 		return fmt.Errorf("encode recording metadata: %w", err)
 	}
+	payload := append(data, '\n')
 	partPath := filepath.Join(r.sessionDir, "metadata.json.part")
-	if err := os.WriteFile(partPath, append(data, '\n'), 0o640); err != nil {
-		return fmt.Errorf("write recording metadata: %w", err)
-	}
 	if final || r.rolling {
 		finalPath := filepath.Join(r.sessionDir, "metadata.json")
-		if r.rolling {
-			if err := os.Remove(finalPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return fmt.Errorf("replace recording metadata: %w", err)
-			}
-		}
-		if err := os.Rename(partPath, finalPath); err != nil {
+		if err := r.ops.WriteAtomic(finalPath, payload, 0o640); err != nil {
 			return fmt.Errorf("finalize recording metadata: %w", err)
 		}
+		// Remove any in-progress .part only after metadata.json is durably committed.
+		_ = r.ops.RemoveDurable(partPath)
+	} else {
+		if err := r.ops.WriteAtomic(partPath, payload, 0o640); err != nil {
+			return fmt.Errorf("write recording metadata: %w", err)
+		}
+	}
+	if r.metrics != nil {
+		r.metrics.manifestBytes.Set(float64(len(payload)))
 	}
 	return nil
 }
