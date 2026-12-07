@@ -13,16 +13,38 @@ import (
 	"github.com/quyenhl16/cap-mesh/internal/core/domain"
 )
 
+const clockCheckStride = 64
+
+type interfaceCacheKey struct {
+	nodeName         string
+	targetType       string
+	namespace        string
+	podName          string
+	logicalInterface string
+	interfaceName    string
+}
+
+type cachedInterface struct {
+	id       int
+	linkType uint32
+	name     string
+}
+
 type Writer struct {
 	output        *bufio.Writer
 	byteCounter   *byteCounter
 	writer        *pcapgo.NgWriter
 	interfaces    map[string]int
 	linkTypes     map[string]uint32
+	keyCache      map[interfaceCacheKey]cachedInterface
+	hasLastKey    bool
+	lastKey       interfaceCacheKey
+	lastIface     cachedInterface
 	packetCount   int
 	flushPackets  int
 	flushInterval time.Duration
 	lastFlush     time.Time
+	nowFn         func() time.Time
 }
 
 type byteCounter struct {
@@ -51,7 +73,18 @@ func NewWriterWithBufferSize(output io.Writer, bufferSize, flushPackets int, flu
 		bufferSize = DefaultWriteBufferSize
 	}
 	counter := &byteCounter{output: output}
-	return &Writer{output: bufio.NewWriterSize(counter, bufferSize), byteCounter: counter, interfaces: make(map[string]int), linkTypes: make(map[string]uint32), flushPackets: flushPackets, flushInterval: flushInterval, lastFlush: time.Now()}
+	nowFn := time.Now
+	return &Writer{
+		output:        bufio.NewWriterSize(counter, bufferSize),
+		byteCounter:   counter,
+		interfaces:    make(map[string]int),
+		linkTypes:     make(map[string]uint32),
+		keyCache:      make(map[interfaceCacheKey]cachedInterface),
+		flushPackets:  flushPackets,
+		flushInterval: flushInterval,
+		lastFlush:     nowFn(),
+		nowFn:         nowFn,
+	}
 }
 
 // BytesWritten returns the encoded PCAPNG size, including bytes that are still
@@ -66,27 +99,72 @@ func (w *Writer) WriteBatch(batch domain.PacketBatch) error {
 			return err
 		}
 	}
+	if w.packetCount > 0 && w.flushInterval > 0 && w.nowFn().Sub(w.lastFlush) >= w.flushInterval {
+		return w.Flush()
+	}
 	return nil
 }
 
 func (w *Writer) WritePacket(batch domain.PacketBatch, packet domain.Packet) error {
-	key := interfaceDisplayName(batch)
-	interfaceID, err := w.ensureInterface(key, packet.LinkType)
+	interfaceID, err := w.resolveInterface(batch, packet.LinkType)
 	if err != nil {
 		return err
-	}
-	if packet.LinkType != w.linkTypes[key] {
-		return fmt.Errorf("link type changed for interface %s", key)
 	}
 	ci := gopacket.CaptureInfo{Timestamp: packet.Timestamp, CaptureLength: int(packet.CapturedLength), Length: int(packet.OriginalLength), InterfaceIndex: interfaceID}
 	if err := w.writer.WritePacket(ci, packet.Data); err != nil {
 		return fmt.Errorf("write PCAPNG packet: %w", err)
 	}
 	w.packetCount++
-	if w.packetCount >= w.flushPackets || time.Since(w.lastFlush) >= w.flushInterval {
+	if w.packetCount >= w.flushPackets {
 		return w.Flush()
 	}
+	if w.flushInterval > 0 && (w.packetCount == 1 || w.flushPackets < clockCheckStride || w.packetCount%clockCheckStride == 0) {
+		if w.nowFn().Sub(w.lastFlush) >= w.flushInterval {
+			return w.Flush()
+		}
+	}
 	return nil
+}
+
+func (w *Writer) resolveInterface(batch domain.PacketBatch, linkType uint32) (int, error) {
+	ck := interfaceCacheKey{
+		nodeName:         batch.NodeName,
+		targetType:       batch.Source.TargetType,
+		namespace:        batch.Source.Namespace,
+		podName:          batch.Source.PodName,
+		logicalInterface: batch.Source.LogicalInterface,
+		interfaceName:    batch.InterfaceName,
+	}
+	if w.hasLastKey && ck == w.lastKey {
+		if linkType != w.lastIface.linkType {
+			return 0, fmt.Errorf("link type changed for interface %s", w.lastIface.name)
+		}
+		return w.lastIface.id, nil
+	}
+	if entry, ok := w.keyCache[ck]; ok {
+		if linkType != entry.linkType {
+			return 0, fmt.Errorf("link type changed for interface %s", entry.name)
+		}
+		w.lastKey = ck
+		w.lastIface = entry
+		w.hasLastKey = true
+		return entry.id, nil
+	}
+	name := interfaceDisplayName(batch)
+	id, err := w.ensureInterface(name, linkType)
+	if err != nil {
+		return 0, err
+	}
+	registeredLinkType := w.linkTypes[name]
+	if linkType != registeredLinkType {
+		return 0, fmt.Errorf("link type changed for interface %s", name)
+	}
+	entry := cachedInterface{id: id, linkType: registeredLinkType, name: name}
+	w.keyCache[ck] = entry
+	w.lastKey = ck
+	w.lastIface = entry
+	w.hasLastKey = true
+	return id, nil
 }
 
 func interfaceDisplayName(batch domain.PacketBatch) string {
@@ -140,6 +218,6 @@ func (w *Writer) Flush() error {
 		return fmt.Errorf("flush output: %w", err)
 	}
 	w.packetCount = 0
-	w.lastFlush = time.Now()
+	w.lastFlush = w.nowFn()
 	return nil
 }
