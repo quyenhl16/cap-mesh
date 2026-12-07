@@ -190,11 +190,13 @@ func (s *Service) reserveStart(parent context.Context, request StartRequest) (*r
 		sources = make(map[string]*activeCapture)
 		s.captures[request.SessionID] = sources
 	}
+	var superseded *activeCapture
 	if existing, exists := sources[source.ID]; exists {
 		if request.CaptureGeneration == 0 || existing.captureGen == request.CaptureGeneration || request.CaptureGeneration < existing.captureGen {
 			s.mu.Unlock()
 			return &reservedStart{duplicate: true, source: source}, nil
 		}
+		superseded = existing
 	}
 	if lifecycle != nil && !lifecycle.AcquireMarkerSlot() {
 		if len(sources) == 0 {
@@ -215,6 +217,10 @@ func (s *Service) reserveStart(parent context.Context, request StartRequest) (*r
 	}
 	sources[source.ID] = entry
 	s.mu.Unlock()
+	if superseded != nil {
+		superseded.closeStopReading()
+		superseded.hardCancel()
+	}
 	return &reservedStart{
 		entry:           entry,
 		ctx:             ctx,

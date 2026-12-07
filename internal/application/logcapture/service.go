@@ -79,6 +79,7 @@ type job struct {
 	logger    *slog.Logger
 	metrics   Metrics
 	records   chan domain.LogRecord
+	mu        sync.Mutex
 	streams   map[string]*logStream
 	streamWG  sync.WaitGroup
 	onStreams func(int)
@@ -144,18 +145,27 @@ func (s *Service) start(ctx context.Context, input StartInput, run domain.LogCap
 	j.onStreams = s.setStreams
 	j.onMessage = s.setMessage
 	j.onDone = s.jobDone
+	initialMsg := ""
 	if err := j.reconcile(ctx); err != nil {
-		cancel()
-		_ = recorder.Close("FAILED", err.Error())
 		if !recovered {
+			cancel()
+			_ = recorder.Close("FAILED", err.Error())
 			_ = s.setDesiredState(run.RunID, "STOPPED")
+			return s.startFailed(err)
 		}
-		return s.startFailed(err)
+		s.logger.Warn("initial reconcile during workload log recovery failed; will retry in background", "run_id", run.RunID, "error", err)
+		initialMsg = err.Error()
+		if s.metrics != nil {
+			s.metrics.Error()
+		}
 	}
 
+	j.mu.Lock()
+	activeStreams := len(j.streams)
+	j.mu.Unlock()
 	s.mu.Lock()
 	s.job = j
-	s.state = Capture{RunID: run.RunID, Status: StateRunning, StartedAt: run.StartedAt, ActiveStreams: len(j.streams), Targets: cloneTargets(input.Targets)}
+	s.state = Capture{RunID: run.RunID, Status: StateRunning, StartedAt: run.StartedAt, ActiveStreams: activeStreams, Message: initialMsg, Targets: cloneTargets(input.Targets)}
 	result := s.snapshotLocked()
 	s.mu.Unlock()
 	go j.run()
@@ -337,9 +347,11 @@ func (j *job) run() {
 			running = false
 		}
 	}
+	j.mu.Lock()
 	for _, stream := range j.streams {
 		stream.cancel()
 	}
+	j.mu.Unlock()
 	j.streamWG.Wait()
 	for {
 		select {
@@ -383,6 +395,7 @@ func (j *job) reconcile(ctx context.Context) error {
 			}
 		}
 	}
+	j.mu.Lock()
 	for key, stream := range j.streams {
 		if _, exists := desired[key]; !exists {
 			stream.cancel()
@@ -394,14 +407,30 @@ func (j *job) reconcile(ctx context.Context) error {
 			continue
 		}
 		streamCtx, cancel := context.WithCancel(j.ctx)
-		j.streams[key] = &logStream{cancel: cancel}
+		entry := &logStream{cancel: cancel}
+		j.streams[key] = entry
 		j.streamWG.Add(1)
-		go func(record domain.LogRecord) {
+		go func(k string, ls *logStream, rec domain.LogRecord) {
 			defer j.streamWG.Done()
-			j.stream(streamCtx, record)
-		}(record)
+			defer func() {
+				j.mu.Lock()
+				removed := false
+				if j.streams[k] == ls {
+					delete(j.streams, k)
+					removed = true
+				}
+				count := len(j.streams)
+				j.mu.Unlock()
+				if removed && j.ctx.Err() == nil && j.onStreams != nil {
+					j.onStreams(count)
+				}
+			}()
+			j.stream(streamCtx, rec)
+		}(key, entry, record)
 	}
-	j.onStreams(len(j.streams))
+	count := len(j.streams)
+	j.mu.Unlock()
+	j.onStreams(count)
 	return nil
 }
 

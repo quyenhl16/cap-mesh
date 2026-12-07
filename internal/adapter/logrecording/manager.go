@@ -353,7 +353,10 @@ func (r *recorder) open(writer *streamWriter) error {
 			if entry.IsDir() || !strings.HasPrefix(name, "log-") || !strings.HasSuffix(name, ".log") {
 				continue
 			}
-			value := strings.TrimSuffix(strings.TrimPrefix(name, "log-"), ".log")
+			value := strings.TrimPrefix(name, "log-")
+			if dot := strings.IndexByte(value, '.'); dot >= 0 {
+				value = value[:dot]
+			}
 			if sequence, parseErr := strconv.Atoi(value); parseErr == nil && sequence > writer.sequence {
 				writer.sequence = sequence
 			}
@@ -413,7 +416,31 @@ func (r *recorder) scan() error {
 			return nil
 		}
 		if strings.HasSuffix(entry.Name(), ".log.part") {
-			return os.Remove(path)
+			info, statErr := entry.Info()
+			if statErr != nil {
+				return statErr
+			}
+			if info.Size() == 0 {
+				return r.ops.RemoveDurable(path)
+			}
+			base := strings.TrimSuffix(path, ".log.part")
+			finalPath := base + ".partial.log"
+			for suffix := 1; ; suffix++ {
+				if _, err := os.Stat(finalPath); errors.Is(err, os.ErrNotExist) {
+					break
+				}
+				finalPath = fmt.Sprintf("%s.partial.%d.log", base, suffix)
+			}
+			if err := r.ops.RenameFile(path, finalPath); err != nil {
+				return fmt.Errorf("preserve interrupted log segment %s: %w", entry.Name(), err)
+			}
+			if err := r.ops.SyncDirectory(filepath.Dir(finalPath)); err != nil {
+				return fmt.Errorf("sync log directory after recovery: %w", err)
+			}
+			r.logger.Warn("preserved interrupted log segment during recovery", "source", entry.Name(), "preserved", filepath.Base(finalPath), "size", info.Size())
+			r.finalized = append(r.finalized, segment{path: finalPath, size: info.Size(), finishedAt: info.ModTime().UTC()})
+			r.totalSize += info.Size()
+			return nil
 		}
 		if !strings.HasSuffix(entry.Name(), ".log") {
 			return nil

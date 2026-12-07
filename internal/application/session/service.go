@@ -53,9 +53,11 @@ type ListInput struct {
 }
 
 type runtimeSession struct {
-	cancel     context.CancelFunc
-	sources    map[string]domain.CaptureSource
-	sourceGens map[string]uint64
+	ctx            context.Context
+	cancel         context.CancelFunc
+	sources        map[string]domain.CaptureSource
+	sourceGens     map[string]uint64
+	retryScheduled bool
 }
 
 type Service struct {
@@ -72,6 +74,7 @@ type Service struct {
 	now               func() time.Time
 	nextCaptureGen    atomic.Uint64
 	nextCommandSeq    atomic.Uint64
+	reconcileMu       sync.Mutex
 	mu                sync.Mutex
 	runtime           map[string]*runtimeSession
 	drains            map[string]*sessionDrain
@@ -185,6 +188,7 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (domain.Session
 	if input.DisableRecording {
 		session.RecordingStatus = domain.RecordingStatusDisabledByRequest
 	} else if s.recorder != nil {
+		session.RecordingStatus = domain.RecordingStatusEnabled
 		if err := s.recorder.Start(session); err != nil {
 			var admissionErr *ports.RecordingAdmissionError
 			if errors.As(err, &admissionErr) && !input.Continuous && !input.RequireRecording {
@@ -193,19 +197,19 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (domain.Session
 				session.RecordingStatus = domain.RecordingStatusDisabledCapacity
 				session.RecordingWarning = admissionErr.Error()
 			} else {
+				session.RecordingStatus = ""
 				s.packets.CloseSession(session.ID)
 				_ = session.Transition(domain.SessionFailed)
 				session.Message = "start recorder: " + err.Error()
 				_ = s.repository.Update(ctx, session)
 				return domain.Session{}, fmt.Errorf("start recorder: %w", err)
 			}
-		} else {
-			session.RecordingStatus = domain.RecordingStatusEnabled
 		}
 	}
 
 	runtimeCtx, cancel := context.WithCancel(context.Background())
 	runtime := &runtimeSession{
+		ctx:        runtimeCtx,
 		cancel:     cancel,
 		sources:    make(map[string]domain.CaptureSource),
 		sourceGens: make(map[string]uint64),
@@ -283,7 +287,9 @@ func (s *Service) Restore(ctx context.Context, persisted domain.Session) (domain
 		return domain.Session{}, err
 	}
 	if s.recorder != nil {
+		persisted.RecordingStatus = domain.RecordingStatusEnabled
 		if err := s.recorder.Start(persisted); err != nil {
+			persisted.RecordingStatus = ""
 			s.packets.CloseSession(persisted.ID)
 			_ = persisted.Transition(domain.SessionFailed)
 			persisted.Message = "restore recorder: " + err.Error()
@@ -294,6 +300,7 @@ func (s *Service) Restore(ctx context.Context, persisted domain.Session) (domain
 	runtimeCtx, cancel := context.WithCancel(context.Background())
 	s.mu.Lock()
 	s.runtime[persisted.ID] = &runtimeSession{
+		ctx:        runtimeCtx,
 		cancel:     cancel,
 		sources:    make(map[string]domain.CaptureSource),
 		sourceGens: make(map[string]uint64),
@@ -544,28 +551,42 @@ func (s *Service) AgentConnected(ctx context.Context, _ string) {
 }
 
 func (s *Service) reconcileRecovered(ctx context.Context, sessionID string) {
+	s.reconcileMu.Lock()
+	defer s.reconcileMu.Unlock()
+
 	captureSession, err := s.repository.Get(ctx, sessionID)
 	if err != nil || captureSession.Status != domain.SessionRunning {
 		return
 	}
 	connected := s.schedulableNodes()
+	ifaceProvider, hasIfaceProvider := s.agents.(ports.AgentInterfaceProvider)
 	var desired []domain.CaptureSource
+	needsRetry := false
 	for _, target := range captureSession.Targets {
 		if target.Interface != nil {
+			explicitNodes := len(target.Interface.Nodes) > 0
 			nodes := target.Interface.Nodes
-			if len(nodes) == 0 {
+			if !explicitNodes {
 				nodes = connected
 			}
 			for _, node := range nodes {
-				if slices.Contains(connected, node) {
-					desired = append(desired, domain.CaptureSource{ID: interfaceSourceID(target.ID, node, target.Interface.LogicalInterface), TargetID: target.ID, TargetType: "interface", NodeName: node, LogicalInterface: target.Interface.LogicalInterface})
+				if !slices.Contains(connected, node) {
+					continue
 				}
+				if !explicitNodes && hasIfaceProvider && !ifaceProvider.NodeHasInterface(node, target.Interface.LogicalInterface) {
+					continue
+				}
+				desired = append(desired, domain.CaptureSource{ID: interfaceSourceID(target.ID, node, target.Interface.LogicalInterface), TargetID: target.ID, TargetType: "interface", NodeName: node, LogicalInterface: target.Interface.LogicalInterface})
 			}
 			continue
 		}
 		if target.Workload != nil && s.resolver != nil {
+			if len(connected) == 0 {
+				continue
+			}
 			resolved, resolveErr := s.resolver.Resolve(ctx, *target.Workload, target.ID)
 			if resolveErr != nil {
+				needsRetry = true
 				continue
 			}
 			for _, source := range resolved {
@@ -599,11 +620,45 @@ func (s *Service) reconcileRecovered(ctx context.Context, sessionID string) {
 		}
 	} else {
 		captureSession, err = s.repository.Get(ctx, sessionID)
-		if err == nil && (captureSession.Message == "recovering after server restart" || captureSession.Message == "waiting for capture agents after recovery") {
+		if err == nil && (captureSession.Message == "recovering after server restart" ||
+			captureSession.Message == "waiting for capture agents after recovery" ||
+			captureSession.Message == "waiting for capture agents after disconnect" ||
+			strings.HasPrefix(captureSession.Message, "waiting for capture agents after source failure")) {
 			captureSession.Message = ""
 			_ = s.repository.Update(ctx, captureSession)
 		}
 	}
+	if needsRetry {
+		s.scheduleRecoveryRetry(sessionID)
+	}
+}
+
+func (s *Service) scheduleRecoveryRetry(sessionID string) {
+	delay := s.reconcileInterval
+	if delay <= 0 {
+		delay = defaultReconcileInterval
+	}
+	s.mu.Lock()
+	rt := s.runtime[sessionID]
+	if rt == nil || rt.retryScheduled || (rt.ctx != nil && rt.ctx.Err() != nil) {
+		s.mu.Unlock()
+		return
+	}
+	rt.retryScheduled = true
+	rtCtx := rt.ctx
+	s.mu.Unlock()
+
+	time.AfterFunc(delay, func() {
+		s.mu.Lock()
+		if cur := s.runtime[sessionID]; cur == rt {
+			cur.retryScheduled = false
+		}
+		s.mu.Unlock()
+		if rtCtx != nil && rtCtx.Err() != nil {
+			return
+		}
+		s.reconcileRecovered(context.Background(), sessionID)
+	})
 }
 
 func (s *Service) hasRuntimeSource(sessionID, sourceID string) bool {
@@ -813,11 +868,15 @@ func (s *Service) CaptureStatus(ctx context.Context, event ports.CaptureStatusEv
 	}
 	session.Message = "partial: source " + event.SourceID + " on " + event.Node + " failed: " + event.Error
 	if s.runtimeSourceCount(event.SessionID) == 0 && !hasFollowingWorkload(session.Targets) {
-		_ = session.Transition(domain.SessionFailed)
-		session.Message = "all capture sources failed: " + event.Error
-		s.packets.CloseSession(event.SessionID)
-		_ = s.setDesiredState(event.SessionID, "STOPPED")
-		s.removeRuntime(event.SessionID)
+		if session.Mode == domain.SessionModeContinuous {
+			session.Message = "waiting for capture agents after source failure: " + event.Error
+		} else {
+			_ = session.Transition(domain.SessionFailed)
+			session.Message = "all capture sources failed: " + event.Error
+			s.packets.CloseSession(event.SessionID)
+			_ = s.setDesiredState(event.SessionID, "STOPPED")
+			s.removeRuntime(event.SessionID)
+		}
 	}
 	_ = s.repository.Update(ctx, session)
 	s.updateSessionNodes(ctx, event.SessionID)
@@ -835,11 +894,24 @@ func (s *Service) runtimeSourceCount(sessionID string) int {
 func (s *Service) resolveInitialSources(ctx context.Context, targets []domain.CaptureTarget, connected []string) ([]domain.CaptureSource, error) {
 	var sources []domain.CaptureSource
 	workloadPods := 0
+	ifaceProvider, hasIfaceProvider := s.agents.(ports.AgentInterfaceProvider)
 	for _, target := range targets {
 		if target.Interface != nil {
+			explicitNodes := len(target.Interface.Nodes) > 0
 			nodes := append([]string(nil), target.Interface.Nodes...)
-			if len(nodes) == 0 {
-				nodes = append(nodes, connected...)
+			if !explicitNodes {
+				if hasIfaceProvider {
+					for _, node := range connected {
+						if ifaceProvider.NodeHasInterface(node, target.Interface.LogicalInterface) {
+							nodes = append(nodes, node)
+						}
+					}
+					if len(nodes) == 0 {
+						nodes = append(nodes, connected...)
+					}
+				} else {
+					nodes = append(nodes, connected...)
+				}
 			}
 			if len(nodes) == 0 {
 				return nil, fmt.Errorf("%w: no agents connected", ports.ErrUnavailable)

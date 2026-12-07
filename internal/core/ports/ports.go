@@ -121,6 +121,12 @@ type AgentMetadataProvider interface {
 	SetNodeActiveCaptures(node string, active uint32)
 }
 
+// AgentInterfaceProvider is optionally implemented by AgentCommander to query
+// whether a connected agent advertised a given logical interface alias.
+type AgentInterfaceProvider interface {
+	NodeHasInterface(node, logicalInterface string) bool
+}
+
 type PacketPublisher interface {
 	OpenSession(string, time.Duration, int) error
 	Publish(domain.PacketBatch)

@@ -180,6 +180,7 @@ type sessionRecorder struct {
 	rolling          bool
 	runID            string
 	retainedSize     atomic.Int64
+	activeBytes      atomic.Int64
 	segmentCount     atomic.Int64
 	finalStatus      string
 	finalError       string
@@ -907,6 +908,9 @@ func (r *sessionRecorder) writeBatch(batch domain.PacketBatch) (limitReached boo
 			r.metrics.writeBytes.Add(float64(writtenBytes))
 		}
 	}
+	if r.writer != nil {
+		r.activeBytes.Store(r.writer.BytesWritten())
+	}
 	r.observeUnsynced()
 	return limitReached, nil
 }
@@ -1027,6 +1031,7 @@ func (r *sessionRecorder) finishSegment(partial bool) (err error) {
 	clearActive := func() {
 		r.file = nil
 		r.writer = nil
+		r.activeBytes.Store(0)
 	}
 	if r.segmentPkts == 0 {
 		_ = r.ops.CloseFileHandle(file)
@@ -1153,7 +1158,13 @@ func (r *sessionRecorder) complete(status, message string, partial bool) {
 }
 
 func (r *sessionRecorder) usage() domain.RecordingUsage {
-	return domain.RecordingUsage{RetainedSize: r.retainedSize.Load(), SegmentCount: int(r.segmentCount.Load())}
+	retained := r.retainedSize.Load()
+	count := int(r.segmentCount.Load())
+	if active := r.activeBytes.Load(); active > 0 {
+		retained += active
+		count++
+	}
+	return domain.RecordingUsage{RetainedSize: retained, SegmentCount: count}
 }
 
 func (r *sessionRecorder) segmentName(part, partial bool) string {
@@ -1350,8 +1361,12 @@ func (r *sessionRecorder) loadExistingSegments() error {
 		r.sequence = maxSeq
 	}
 	r.metadata.TotalFileSize = 0
+	r.metadata.PacketCount = 0
+	r.metadata.CapturedBytes = 0
 	for _, seg := range segments {
 		r.metadata.TotalFileSize += seg.Size
+		r.metadata.PacketCount += seg.PacketCount
+		r.metadata.CapturedBytes += seg.CapturedBytes
 	}
 	if segments == nil {
 		segments = make([]segmentMetadata, 0)

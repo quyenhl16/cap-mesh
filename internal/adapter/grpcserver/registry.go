@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -924,6 +925,18 @@ func (r *AgentRegistry) NodeHasFeature(node, feature string) bool {
 	conn := r.agents[node]
 	r.mu.RUnlock()
 	return conn.hasFeature(feature)
+}
+
+func (r *AgentRegistry) NodeHasInterface(node, logicalInterface string) bool {
+	r.mu.RLock()
+	conn := r.agents[node]
+	if conn == nil {
+		r.mu.RUnlock()
+		return false
+	}
+	phys, ok := conn.interfaces[logicalInterface]
+	r.mu.RUnlock()
+	return ok && strings.TrimSpace(phys) != ""
 }
 
 func (r *AgentRegistry) NodeMaxActiveCaptures(node string) uint32 {
