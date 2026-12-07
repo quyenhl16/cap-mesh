@@ -54,6 +54,7 @@ type RunConfig struct {
 	SubscriberReadDelay    time.Duration
 	IndependentSubscribers bool
 	RequireIsolatedServer  bool
+	DisableRecording       bool
 	SubscriberPCAPNGDir    string
 	Snaplen                uint32
 	ReorderWindow          time.Duration
@@ -154,6 +155,7 @@ func startCapture(ctx context.Context, c RunConfig, runID uint32, expected uint6
 	callCtx, cancel := context.WithTimeout(grpcclient.AuthContext(ctx, c.Token), c.RPCTimeout)
 	capture.session, err = capture.client.CreateSession(callCtx, &capmeshv1.CreateSessionRequest{
 		Filter: fmt.Sprintf("udp dst port %d", port), Snaplen: c.Snaplen, TtlSeconds: uint32(math.Ceil(ttl.Seconds())), ReorderWindowMs: uint32(c.ReorderWindow.Milliseconds()),
+		DisableRecording: c.DisableRecording,
 		Targets: []*capmeshv1.CaptureTarget{{Id: "benchmark-target", WorkloadTarget: &capmeshv1.WorkloadTarget{
 			Namespace: c.TargetNamespace, Kind: c.TargetKind, Name: c.TargetName, Direction: "ingress", Follow: false, MaxPods: 1}}},
 	})

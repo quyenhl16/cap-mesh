@@ -21,6 +21,17 @@ const (
 // exclusive ownership of the recording root directory.
 var ErrSpoolLocked = errors.New("spool root is already locked by another writer")
 
+// ErrStatFSUnsupported indicates that filesystem free-space stats are not
+// natively available on the current OS without a FileOps.StatFS hook.
+var ErrStatFSUnsupported = errors.New("filesystem statfs is unsupported on this platform")
+
+// FSStats captures available bytes and inodes for the spool filesystem.
+type FSStats struct {
+	FreeBytes       uint64
+	FreeInodes      uint64
+	InodesSupported bool
+}
+
 // FileOps provides injectable filesystem primitives used by recording and
 // logrecording adapters so unit tests can inject faults at every durability
 // boundary without mutating package globals. A nil receiver or nil field uses
@@ -34,6 +45,7 @@ type FileOps struct {
 	RemoveAll       func(path string) error
 	WriteFileAtomic func(path string, data []byte, perm os.FileMode) error
 	DropPageCache   func(*os.File) error
+	StatFS          func(dir string) (FSStats, error)
 }
 
 func (o *FileOps) syncFile(file *os.File) error {
@@ -98,6 +110,14 @@ func (o *FileOps) DropFilePageCache(file *os.File) error {
 		return o.DropPageCache(file)
 	}
 	return DropPageCache(file)
+}
+
+// StatFilesystem invokes StatFS with fallback to the platform StatFS.
+func (o *FileOps) StatFilesystem(dir string) (FSStats, error) {
+	if o != nil && o.StatFS != nil {
+		return o.StatFS(dir)
+	}
+	return StatFS(dir)
 }
 
 // WriteAtomic writes data to a sibling temp file, fsyncs it, closes it,

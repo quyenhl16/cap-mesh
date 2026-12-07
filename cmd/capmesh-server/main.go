@@ -61,6 +61,20 @@ func main() {
 	recordMaxSessionSize := flag.String("record-max-session-size", "10GiB", "maximum total recording size per session; 0 means unlimited")
 	recordMaxNormalTotal := flag.String("record-max-normal-total-size", "50GiB", "maximum total size of normal session recording directories; 0 disables the limit")
 	recordQueueSize := flag.Int("record-queue-size", 256, "batch queue size for each session recorder and workload log pipeline")
+	recordWriteBufferSize := flag.String("record-write-buffer-size", "256KiB", "PCAPNG writer bufio size for server-side capture recordings")
+	recordFlushMaxPackets := flag.Int("record-flush-max-packets", 4096, "maximum packets written before flushing PCAPNG writer buffers")
+	recordFlushInterval := flag.Duration("record-flush-interval", time.Second, "maximum interval before flushing PCAPNG writer buffers")
+	recordSyncInterval := flag.Duration("record-sync-interval", 10*time.Second, "periodic fsync interval for active recording segments")
+	recordDropPageCache := flag.Bool("record-drop-page-cache", false, "call posix_fadvise(FADV_DONTNEED) on Linux after fsync during segment finalize")
+	recordMaxActiveSessions := flag.Int("record-max-active-sessions", 8, "maximum concurrent active capture recordings; 0 disables the limit")
+	recordMaxMemory := flag.String("record-max-memory-bytes", "128MiB", "conservative memory admission budget across active recordings; 0 disables the limit")
+	recordQueueMaxBytes := flag.String("record-queue-max-bytes", "64MiB", "maximum retained backing bytes per recording queue; 0 disables byte capping")
+	recordMaxSegments := flag.Int("record-max-segments", 4096, "maximum finalized segments tracked per recording manifest; 0 disables the cap")
+	recordMinFreeBytes := flag.String("record-min-free-bytes", "1GiB", "minimum available filesystem bytes required by the cached statfs guard; 0 disables")
+	recordMinFreeInodes := flag.Uint64("record-min-free-inodes", 10000, "minimum available filesystem inodes required by the cached statfs guard (Linux); 0 disables")
+	recordMaxSpoolSize := flag.String("record-max-spool-size", "0", "best-effort total spool usage stop threshold across the record root; 0 disables")
+	recordGuardInterval := flag.Duration("record-guard-interval", 2*time.Second, "refresh interval for cached statfs guard (max staleness = 3x interval)")
+	recordAccountingInterval := flag.Duration("record-accounting-interval", 30*time.Second, "refresh interval for background root spool accounting")
 	workloadReconcileInterval := flag.Duration("workload-reconcile-interval", 5*time.Second, "interval for reconciling workload pods and Calico endpoints")
 	agentHeartbeatTimeout := flag.Duration("agent-heartbeat-timeout", 30*time.Second, "expire idle agent connections after this duration without activity")
 	stopDrainTimeout := flag.Duration("stop-drain-timeout", 5*time.Second, "maximum parallel drain wait across agents during StopSession")
@@ -84,6 +98,20 @@ func main() {
 		"CAPMESH_RECORD_MAX_SESSION_SIZE":         "record-max-session-size",
 		"CAPMESH_RECORD_MAX_NORMAL_TOTAL_SIZE":    "record-max-normal-total-size",
 		"CAPMESH_RECORD_QUEUE_SIZE":               "record-queue-size",
+		"CAPMESH_RECORD_WRITE_BUFFER_SIZE":        "record-write-buffer-size",
+		"CAPMESH_RECORD_FLUSH_MAX_PACKETS":        "record-flush-max-packets",
+		"CAPMESH_RECORD_FLUSH_INTERVAL":           "record-flush-interval",
+		"CAPMESH_RECORD_SYNC_INTERVAL":            "record-sync-interval",
+		"CAPMESH_RECORD_DROP_PAGE_CACHE":          "record-drop-page-cache",
+		"CAPMESH_RECORD_MAX_ACTIVE_SESSIONS":      "record-max-active-sessions",
+		"CAPMESH_RECORD_MAX_MEMORY_BYTES":         "record-max-memory-bytes",
+		"CAPMESH_RECORD_QUEUE_MAX_BYTES":          "record-queue-max-bytes",
+		"CAPMESH_RECORD_MAX_SEGMENTS":             "record-max-segments",
+		"CAPMESH_RECORD_MIN_FREE_BYTES":           "record-min-free-bytes",
+		"CAPMESH_RECORD_MIN_FREE_INODES":          "record-min-free-inodes",
+		"CAPMESH_RECORD_MAX_SPOOL_SIZE":           "record-max-spool-size",
+		"CAPMESH_RECORD_GUARD_INTERVAL":           "record-guard-interval",
+		"CAPMESH_RECORD_ACCOUNTING_INTERVAL":      "record-accounting-interval",
 		"CAPMESH_WORKLOAD_RECONCILE_INTERVAL":     "workload-reconcile-interval",
 	}); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -105,6 +133,7 @@ func main() {
 		os.Exit(2)
 	}
 	var segmentSize, maxSessionSize, maxNormalTotal int64
+	var writeBufferSize, maxRecordMemory, queueMaxBytes, minFreeBytes, maxSpoolSize int64
 	var err error
 	if *recordDirectory != "" {
 		segmentSize, err = recording.ParseSize(*recordSegmentSize)
@@ -122,8 +151,37 @@ func main() {
 			logger.Error("invalid --record-max-normal-total-size", "error", err)
 			os.Exit(2)
 		}
-		if *recordQueueSize < 1 {
-			logger.Error("--record-queue-size must be positive")
+		writeBufferSize, err = recording.ParseSize(*recordWriteBufferSize)
+		if err != nil || writeBufferSize < 1 {
+			logger.Error("invalid --record-write-buffer-size", "error", err)
+			os.Exit(2)
+		}
+		maxRecordMemory, err = recording.ParseSize(*recordMaxMemory)
+		if err != nil {
+			logger.Error("invalid --record-max-memory-bytes", "error", err)
+			os.Exit(2)
+		}
+		queueMaxBytes, err = recording.ParseSize(*recordQueueMaxBytes)
+		if err != nil {
+			logger.Error("invalid --record-queue-max-bytes", "error", err)
+			os.Exit(2)
+		}
+		minFreeBytes, err = recording.ParseSize(*recordMinFreeBytes)
+		if err != nil {
+			logger.Error("invalid --record-min-free-bytes", "error", err)
+			os.Exit(2)
+		}
+		maxSpoolSize, err = recording.ParseSize(*recordMaxSpoolSize)
+		if err != nil {
+			logger.Error("invalid --record-max-spool-size", "error", err)
+			os.Exit(2)
+		}
+		if *recordQueueSize < 1 || *recordFlushMaxPackets < 1 || *recordFlushInterval <= 0 || *recordSyncInterval <= 0 {
+			logger.Error("record queue size, flush packet count, flush interval, and sync interval must be positive")
+			os.Exit(2)
+		}
+		if *recordMaxActiveSessions < 0 || *recordMaxSegments < 0 || *recordGuardInterval <= 0 || *recordAccountingInterval <= 0 {
+			logger.Error("invalid recording admission or guard settings")
 			os.Exit(2)
 		}
 	}
@@ -165,7 +223,28 @@ func main() {
 		}()
 		logger.Info("acquired exclusive spool root lock", "path", spoolLock.Path())
 		recordingMetrics := recording.NewMetrics(registry)
-		recorderManager, err = recording.NewManager(recording.Config{Directory: *recordDirectory, SegmentSize: segmentSize, MaxSessionSize: maxSessionSize, MaxNormalTotal: maxNormalTotal, QueueSize: *recordQueueSize, FlushInterval: time.Second, SyncInterval: 10 * time.Second}, packetService, logger, recordingMetrics)
+		packetService.SetOnArenaDetach(recordingMetrics.ObserveArenaDetach)
+		recorderManager, err = recording.NewManager(recording.Config{
+			Directory:          *recordDirectory,
+			SegmentSize:        segmentSize,
+			MaxSessionSize:     maxSessionSize,
+			MaxNormalTotal:     maxNormalTotal,
+			QueueSize:          *recordQueueSize,
+			WriteBufferSize:    int(writeBufferSize),
+			FlushMaxPackets:    *recordFlushMaxPackets,
+			FlushInterval:      *recordFlushInterval,
+			SyncInterval:       *recordSyncInterval,
+			DropPageCache:      *recordDropPageCache,
+			MaxActiveSessions:  *recordMaxActiveSessions,
+			MaxMemoryBytes:     maxRecordMemory,
+			QueueMaxBytes:      queueMaxBytes,
+			MaxSegments:        *recordMaxSegments,
+			MinFreeBytes:       minFreeBytes,
+			MinFreeInodes:      *recordMinFreeInodes,
+			MaxSpoolSize:       maxSpoolSize,
+			GuardInterval:      *recordGuardInterval,
+			AccountingInterval: *recordAccountingInterval,
+		}, packetService, logger, recordingMetrics)
 		if err != nil {
 			logger.Error("initialize capture recording failed", "error", err)
 			os.Exit(1)
@@ -174,7 +253,7 @@ func main() {
 			logger.Warn("reconcile prior storage delete intents encountered errors", "error", reconcileErr)
 		}
 		captureRecorder = recorderManager
-		logger.Info("server-side capture recording enabled", "directory", *recordDirectory, "segment_size", segmentSize, "max_session_size", maxSessionSize, "max_normal_total_size", maxNormalTotal, "queue_size", *recordQueueSize)
+		logger.Info("server-side capture recording enabled", "directory", *recordDirectory, "segment_size", segmentSize, "max_session_size", maxSessionSize, "max_normal_total_size", maxNormalTotal, "queue_size", *recordQueueSize, "write_buffer_size", writeBufferSize, "flush_max_packets", *recordFlushMaxPackets, "flush_interval", *recordFlushInterval, "sync_interval", *recordSyncInterval, "drop_page_cache", *recordDropPageCache, "max_active_sessions", *recordMaxActiveSessions, "max_memory_bytes", maxRecordMemory, "queue_max_bytes", queueMaxBytes, "max_segments", *recordMaxSegments, "min_free_bytes", minFreeBytes, "min_free_inodes", *recordMinFreeInodes, "max_spool_size", maxSpoolSize)
 	}
 	sessions := appsession.NewService(memory.NewSessionRepository(), agents, packetService, captureRecorder, *subscriberQueue)
 	sessions.SetStopDrainTimeout(*stopDrainTimeout)

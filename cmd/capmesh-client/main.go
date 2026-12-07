@@ -113,6 +113,8 @@ func main() {
 	filter := flag.String("filter", "", "BPF capture filter")
 	snaplen := flag.Uint("snaplen", effective.Snaplen, "packet snapshot length")
 	ttl := flag.Duration("ttl", effective.TTL, "capture session lifetime")
+	disableRecording := flag.Bool("disable-recording", false, "skip server-side PCAPNG recording for this session")
+	requireRecording := flag.Bool("require-recording", false, "fail session creation if server-side recording cannot be admitted")
 	reorderWindow := flag.Duration("reorder-window", effective.ReorderWindow, "packet reorder window")
 	token := flag.String("token", effective.Token, "shared bearer token")
 	tokenFile := flag.String("token-file", effective.TokenFile, "file containing the bearer token")
@@ -342,7 +344,7 @@ func main() {
 			logger.Error("invalid capture target", "error", err)
 			os.Exit(2)
 		}
-		request := &capmeshv1.CreateSessionRequest{Filter: *filter, Snaplen: uint32(*snaplen), TtlSeconds: uint32(ttl.Seconds()), ReorderWindowMs: uint32(reorderWindow.Milliseconds())}
+		request := &capmeshv1.CreateSessionRequest{Filter: *filter, Snaplen: uint32(*snaplen), TtlSeconds: uint32(ttl.Seconds()), ReorderWindowMs: uint32(reorderWindow.Milliseconds()), DisableRecording: *disableRecording, RequireRecording: *requireRecording}
 		if !workloadRequested && len(targets) == 1 && targets[0].GetInterfaceTarget() != nil {
 			request.Nodes = splitNodes(*nodes)
 			request.LogicalInterface = targets[0].GetInterfaceTarget().GetLogicalInterface()

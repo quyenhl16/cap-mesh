@@ -21,6 +21,13 @@ const (
 	SessionModeContinuous SessionMode = "CONTINUOUS"
 )
 
+const (
+	RecordingStatusEnabled           = "ENABLED"
+	RecordingStatusDisabledByRequest = "DISABLED_BY_REQUEST"
+	RecordingStatusDisabledCapacity  = "DISABLED_CAPACITY"
+	RecordingStatusStoppedCapacity   = "STOPPED_CAPACITY"
+)
+
 var ErrInvalidTransition = errors.New("invalid session state transition")
 
 type Session struct {
@@ -36,6 +43,8 @@ type Session struct {
 	Message          string
 	Targets          []CaptureTarget
 	Mode             SessionMode
+	RecordingStatus  string
+	RecordingWarning string
 }
 
 type RecordingUsage struct {

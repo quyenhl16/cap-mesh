@@ -28,6 +28,22 @@ func (e *RecordingCapacityExceededError) Error() string {
 	return "normal recording storage limit reached"
 }
 
+// RecordingAdmissionError reports that server-side recording could not be
+// admitted due to memory budget, max active recorders, or runtime filesystem /
+// spool capacity guard (Phase 5A P5-01). Callers can degrade normal sessions to
+// live-only unless RequireRecording was explicitly requested.
+type RecordingAdmissionError struct {
+	Reason string
+	Detail string
+}
+
+func (e *RecordingAdmissionError) Error() string {
+	if e.Detail != "" {
+		return "recording admission rejected (" + e.Reason + "): " + e.Detail
+	}
+	return "recording admission rejected (" + e.Reason + ")"
+}
+
 type SessionRepository interface {
 	Create(context.Context, domain.Session) error
 	Get(context.Context, string) (domain.Session, error)
@@ -116,6 +132,19 @@ type PacketPublisher interface {
 type PacketSubscription struct {
 	Batches <-chan domain.PacketBatch
 	Dropped <-chan struct{}
+	// ReleaseBytes optionally decrements the subscriber's byte-bounded queue
+	// counter when the consumer pops a batch (Phase 5A P5-04).
+	ReleaseBytes func(int64)
+	// QueuedBytes optionally reports current retained backing bytes queued for
+	// this subscriber.
+	QueuedBytes func() int64
+}
+
+// ByteBoundedPacketPublisher is optionally implemented by PacketPublisher to
+// cap loss-aware subscriber queues by both entry count and retained backing
+// bytes without breaking existing PacketPublisher mocks.
+type ByteBoundedPacketPublisher interface {
+	SubscribeLossAwareBytes(ctx context.Context, sessionID string, queueSize int, maxBytes int64) (PacketSubscription, error)
 }
 
 type CaptureRecorder interface {

@@ -51,6 +51,7 @@ func (m *Manager) CheckNormalRecordingCapacity(ctx context.Context) error {
 			capacity.DeletableSessions++
 		}
 	}
+	m.metrics.observeAdmissionRejected("normal_quota")
 	return &ports.RecordingCapacityExceededError{Capacity: capacity}
 }
 

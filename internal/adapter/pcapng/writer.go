@@ -36,9 +36,22 @@ func (w *byteCounter) Write(data []byte) (int, error) {
 	return n, err
 }
 
+// DefaultWriteBufferSize preserves the 256 KiB streaming default for clients
+// and baseline server recordings.
+const DefaultWriteBufferSize = 256 * 1024
+
 func NewWriter(output io.Writer, flushPackets int, flushInterval time.Duration) *Writer {
+	return NewWriterWithBufferSize(output, DefaultWriteBufferSize, flushPackets, flushInterval)
+}
+
+// NewWriterWithBufferSize creates a PCAPNG writer with an explicit bufio size.
+// Non-positive bufferSize falls back to DefaultWriteBufferSize (256 KiB).
+func NewWriterWithBufferSize(output io.Writer, bufferSize, flushPackets int, flushInterval time.Duration) *Writer {
+	if bufferSize <= 0 {
+		bufferSize = DefaultWriteBufferSize
+	}
 	counter := &byteCounter{output: output}
-	return &Writer{output: bufio.NewWriterSize(counter, 256*1024), byteCounter: counter, interfaces: make(map[string]int), linkTypes: make(map[string]uint32), flushPackets: flushPackets, flushInterval: flushInterval, lastFlush: time.Now()}
+	return &Writer{output: bufio.NewWriterSize(counter, bufferSize), byteCounter: counter, interfaces: make(map[string]int), linkTypes: make(map[string]uint32), flushPackets: flushPackets, flushInterval: flushInterval, lastFlush: time.Now()}
 }
 
 // BytesWritten returns the encoded PCAPNG size, including bytes that are still

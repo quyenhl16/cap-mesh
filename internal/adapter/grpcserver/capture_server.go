@@ -50,11 +50,21 @@ func NewCaptureServer(sessions *appsession.Service, packets ports.PacketPublishe
 }
 
 func (s *CaptureServer) CreateSession(ctx context.Context, request *capmeshv1.CreateSessionRequest) (*capmeshv1.CaptureSession, error) {
-	session, err := s.sessions.Create(ctx, appsession.CreateInput{Nodes: request.GetNodes(), LogicalInterface: request.GetLogicalInterface(), Targets: grpcapi.CaptureTargetsFromProto(request.GetTargets()), Filter: request.GetFilter(), Snaplen: request.GetSnaplen(), TTL: time.Duration(request.GetTtlSeconds()) * time.Second, ReorderWindow: time.Duration(request.GetReorderWindowMs()) * time.Millisecond})
+	session, err := s.sessions.Create(ctx, appsession.CreateInput{
+		Nodes:            request.GetNodes(),
+		LogicalInterface: request.GetLogicalInterface(),
+		Targets:          grpcapi.CaptureTargetsFromProto(request.GetTargets()),
+		Filter:           request.GetFilter(),
+		Snaplen:          request.GetSnaplen(),
+		TTL:              time.Duration(request.GetTtlSeconds()) * time.Second,
+		ReorderWindow:    time.Duration(request.GetReorderWindowMs()) * time.Millisecond,
+		DisableRecording: request.GetDisableRecording(),
+		RequireRecording: request.GetRequireRecording(),
+	})
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	s.logger.Info("capture session created", "session_id", session.ID, "nodes", session.Nodes, "interface", session.LogicalInterface)
+	s.logger.Info("capture session created", "session_id", session.ID, "nodes", session.Nodes, "interface", session.LogicalInterface, "recording_status", session.RecordingStatus)
 	return grpcapi.SessionToProto(session), nil
 }
 
@@ -298,6 +308,10 @@ func rpcError(err error) error {
 	if errors.As(err, &capacityErr) {
 		capacity := capacityErr.Capacity
 		return status.Errorf(codes.ResourceExhausted, "normal recording storage limit reached: used=%d max=%d deletable_bytes=%d deletable_sessions=%d; back up recordings you need, then run capmesh-client clean recordings --dry-run and capmesh-client clean recordings", capacity.UsedSize, capacity.MaxSize, capacity.DeletableSize, capacity.DeletableSessions)
+	}
+	var admissionErr *ports.RecordingAdmissionError
+	if errors.As(err, &admissionErr) {
+		return status.Error(codes.ResourceExhausted, admissionErr.Error())
 	}
 	switch {
 	case errors.Is(err, ports.ErrNotFound):

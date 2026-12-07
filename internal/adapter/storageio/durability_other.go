@@ -32,3 +32,8 @@ func unlockFile(*os.File) error {
 func DropPageCache(*os.File) error {
 	return nil
 }
+
+// StatFS is unsupported on this platform.
+func StatFS(string) (FSStats, error) {
+	return FSStats{}, ErrStatFSUnsupported
+}

@@ -43,6 +43,8 @@ type CreateInput struct {
 	TTL              time.Duration
 	ReorderWindow    time.Duration
 	Continuous       bool
+	DisableRecording bool
+	RequireRecording bool
 }
 
 type ListInput struct {
@@ -128,7 +130,16 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (domain.Session
 	if err := validate(input); err != nil {
 		return domain.Session{}, err
 	}
-	if !input.Continuous {
+	if input.DisableRecording && input.RequireRecording {
+		return domain.Session{}, errors.New("disable_recording and require_recording are mutually exclusive")
+	}
+	if input.Continuous && input.DisableRecording {
+		return domain.Session{}, errors.New("disable_recording cannot be used with continuous capture")
+	}
+	if input.RequireRecording && s.recorder == nil {
+		return domain.Session{}, &ports.RecordingAdmissionError{Reason: "recording_disabled", Detail: "server-side recording is not enabled"}
+	}
+	if !input.Continuous && !input.DisableRecording {
 		if catalog, ok := s.recorder.(ports.SessionRecordingCatalog); ok {
 			if err := catalog.CheckNormalRecordingCapacity(ctx); err != nil {
 				return domain.Session{}, err
@@ -171,13 +182,25 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (domain.Session
 	if err := s.packets.OpenSession(session.ID, input.ReorderWindow, s.subscriberSize); err != nil {
 		return domain.Session{}, err
 	}
-	if s.recorder != nil {
+	if input.DisableRecording {
+		session.RecordingStatus = domain.RecordingStatusDisabledByRequest
+	} else if s.recorder != nil {
 		if err := s.recorder.Start(session); err != nil {
-			s.packets.CloseSession(session.ID)
-			_ = session.Transition(domain.SessionFailed)
-			session.Message = "start recorder: " + err.Error()
-			_ = s.repository.Update(ctx, session)
-			return domain.Session{}, fmt.Errorf("start recorder: %w", err)
+			var admissionErr *ports.RecordingAdmissionError
+			if errors.As(err, &admissionErr) && !input.Continuous && !input.RequireRecording {
+				// Phase 5A (P5-01): degrade normal session to live-only when
+				// memory admission or runtime capacity guard rejects recording.
+				session.RecordingStatus = domain.RecordingStatusDisabledCapacity
+				session.RecordingWarning = admissionErr.Error()
+			} else {
+				s.packets.CloseSession(session.ID)
+				_ = session.Transition(domain.SessionFailed)
+				session.Message = "start recorder: " + err.Error()
+				_ = s.repository.Update(ctx, session)
+				return domain.Session{}, fmt.Errorf("start recorder: %w", err)
+			}
+		} else {
+			session.RecordingStatus = domain.RecordingStatusEnabled
 		}
 	}
 

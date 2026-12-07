@@ -23,14 +23,36 @@ import (
 	"github.com/quyenhl16/cap-mesh/internal/core/ports"
 )
 
+const (
+	defaultFlushMaxPackets = 4096
+)
+
+var errMaxSegmentsReached = errors.New("max_segments_reached")
+
 type Config struct {
-	Directory      string
-	SegmentSize    int64
-	MaxSessionSize int64
-	MaxNormalTotal int64
-	QueueSize      int
-	FlushInterval  time.Duration
-	SyncInterval   time.Duration
+	Directory       string
+	SegmentSize     int64
+	MaxSessionSize  int64
+	MaxNormalTotal  int64
+	QueueSize       int
+	WriteBufferSize int
+	FlushMaxPackets int
+	FlushInterval   time.Duration
+	SyncInterval    time.Duration
+	// DropPageCache invokes posix_fadvise(FADV_DONTNEED) on Linux right after
+	// fsync succeeds during segment finalize (candidate for cgroup v1 in 5A-2).
+	DropPageCache bool
+	// Admission and metadata bounds (0 disables the respective cap).
+	MaxActiveSessions int
+	MaxMemoryBytes    int64
+	QueueMaxBytes     int64
+	MaxSegments       int
+	// Best-effort filesystem and root spool capacity guard (0 disables).
+	MinFreeBytes       int64
+	MinFreeInodes      uint64
+	MaxSpoolSize       int64
+	GuardInterval      time.Duration
+	AccountingInterval time.Duration
 	// LockRoot acquires an exclusive spool lock (<Directory>/.capmesh-spool.lock)
 	// for the lifetime of the Manager (released in Shutdown). When the server
 	// acquires a shared process lock across recording and logrecording, leave
@@ -38,23 +60,29 @@ type Config struct {
 	LockRoot bool
 	// FileOps optionally injects filesystem durability hooks for fault testing.
 	FileOps *storageio.FileOps
+	// Now optionally overrides wall/monotonic clock for deterministic tests.
+	Now func() time.Time
 }
 
 type Manager struct {
-	config     Config
-	ops        *storageio.FileOps
-	spoolLock  *storageio.SpoolLock
-	packets    ports.PacketPublisher
-	logger     *slog.Logger
-	metrics    *Metrics
-	mu         sync.Mutex
-	storageMu  sync.Mutex
-	active     map[string]*sessionRecorder
-	completed  map[string]domain.RecordingUsage
-	recovery   map[string]string
-	onComplete func(string, string, string)
-	closing    bool
-	wg         sync.WaitGroup
+	config        Config
+	ops           *storageio.FileOps
+	spoolLock     *storageio.SpoolLock
+	guard         *spoolGuard
+	guardCancel   context.CancelFunc
+	guardWG       sync.WaitGroup
+	packets       ports.PacketPublisher
+	logger        *slog.Logger
+	metrics       *Metrics
+	mu            sync.Mutex
+	storageMu     sync.Mutex
+	active        map[string]*sessionRecorder
+	admittedBytes int64
+	completed     map[string]domain.RecordingUsage
+	recovery      map[string]string
+	onComplete    func(string, string, string)
+	closing       bool
+	wg            sync.WaitGroup
 }
 
 const (
@@ -132,6 +160,7 @@ type deleteIntent struct {
 type sessionRecorder struct {
 	config           Config
 	ops              *storageio.FileOps
+	guard            *spoolGuard
 	sessionDir       string
 	subscription     ports.PacketSubscription
 	context          context.Context
@@ -145,6 +174,9 @@ type sessionRecorder struct {
 	segmentStart     time.Time
 	segmentPkts      uint64
 	segmentBytes     uint64
+	syncedOffset     int64
+	unsyncedReported int64
+	firstUnsyncedAt  time.Time
 	rolling          bool
 	runID            string
 	retainedSize     atomic.Int64
@@ -152,6 +184,7 @@ type sessionRecorder struct {
 	finalStatus      string
 	finalError       string
 	queueDepth       int
+	queueBytes       int64
 	integrityMu      sync.Mutex
 	incomplete       bool
 	incompleteReason string
@@ -172,6 +205,27 @@ func NewManager(config Config, packets ports.PacketPublisher, logger *slog.Logge
 	}
 	if config.QueueSize < 1 {
 		return nil, errors.New("record queue size must be positive")
+	}
+	if config.WriteBufferSize < 0 || config.FlushMaxPackets < 0 {
+		return nil, errors.New("record write buffer size and flush packet count must not be negative")
+	}
+	if config.WriteBufferSize == 0 {
+		config.WriteBufferSize = pcapng.DefaultWriteBufferSize
+	}
+	if config.FlushMaxPackets == 0 {
+		config.FlushMaxPackets = defaultFlushMaxPackets
+	}
+	if config.MaxActiveSessions < 0 || config.MaxMemoryBytes < 0 || config.QueueMaxBytes < 0 || config.MaxSegments < 0 {
+		return nil, errors.New("recording admission limits must not be negative")
+	}
+	if config.MinFreeBytes < 0 || config.MaxSpoolSize < 0 {
+		return nil, errors.New("recording capacity guard limits must not be negative")
+	}
+	if config.GuardInterval < 0 || config.AccountingInterval < 0 {
+		return nil, errors.New("recording guard intervals must not be negative")
+	}
+	if perSession := sessionMemoryReserve(config); config.MaxMemoryBytes > 0 && perSession > config.MaxMemoryBytes {
+		return nil, fmt.Errorf("record max memory (%d) is smaller than one session reserve (%d = buffer %d + queue %d)", config.MaxMemoryBytes, perSession, config.WriteBufferSize, config.QueueMaxBytes)
 	}
 	if config.FlushInterval <= 0 || config.SyncInterval <= 0 {
 		return nil, errors.New("record flush and sync intervals must be positive")
@@ -197,7 +251,37 @@ func NewManager(config Config, packets ports.PacketPublisher, logger *slog.Logge
 	if metrics != nil {
 		metrics.queueCapacity.Set(float64(config.QueueSize))
 	}
-	return &Manager{config: config, ops: config.FileOps, spoolLock: lock, packets: packets, logger: logger, metrics: metrics, active: make(map[string]*sessionRecorder), completed: make(map[string]domain.RecordingUsage), recovery: make(map[string]string)}, nil
+	guard := newSpoolGuard(root, config, config.FileOps, metrics, logger)
+	mgr := &Manager{config: config, ops: config.FileOps, spoolLock: lock, guard: guard, packets: packets, logger: logger, metrics: metrics, active: make(map[string]*sessionRecorder), completed: make(map[string]domain.RecordingUsage), recovery: make(map[string]string)}
+	if guard.enabled() {
+		if guard.fsEnabled() {
+			guard.refreshFS()
+		}
+		if guard.accountingEnabled() {
+			guard.refreshAccounting(context.Background())
+		}
+		gCtx, gCancel := context.WithCancel(context.Background())
+		mgr.guardCancel = gCancel
+		mgr.guardWG.Add(1)
+		go func() {
+			defer mgr.guardWG.Done()
+			guard.run(gCtx)
+		}()
+	}
+	return mgr, nil
+}
+
+func sessionMemoryReserve(cfg Config) int64 {
+	return int64(cfg.WriteBufferSize) + cfg.QueueMaxBytes
+}
+
+// CheckCapacityGuard evaluates the cached statfs and spool accounting guard
+// without blocking on syscalls or directory walks. Shared across recorders.
+func (m *Manager) CheckCapacityGuard() error {
+	if m == nil || m.guard == nil {
+		return nil
+	}
+	return m.guard.checkAdmissionError()
 }
 
 // ReconcileStartup completes any durable delete intents left on disk after an
@@ -339,6 +423,7 @@ func (m *Manager) Start(session domain.Session) error {
 	if !safeSessionID.MatchString(session.ID) {
 		return fmt.Errorf("unsafe session ID %q", session.ID)
 	}
+	reserve := sessionMemoryReserve(m.config)
 	m.mu.Lock()
 	if m.closing {
 		m.mu.Unlock()
@@ -348,14 +433,43 @@ func (m *Manager) Start(session domain.Session) error {
 		m.mu.Unlock()
 		return ports.ErrAlreadyExists
 	}
-	// Reserve the ID while filesystem and subscription setup is in progress.
+	if m.config.MaxActiveSessions > 0 && len(m.active) >= m.config.MaxActiveSessions {
+		m.mu.Unlock()
+		m.metrics.observeAdmissionRejected("max_active")
+		return &ports.RecordingAdmissionError{Reason: "max_active", Detail: fmt.Sprintf("active=%d reached max=%d", len(m.active), m.config.MaxActiveSessions)}
+	}
+	if m.config.MaxMemoryBytes > 0 && m.admittedBytes+reserve > m.config.MaxMemoryBytes {
+		admitted := m.admittedBytes
+		m.mu.Unlock()
+		m.metrics.observeAdmissionRejected("memory_budget")
+		return &ports.RecordingAdmissionError{Reason: "memory_budget", Detail: fmt.Sprintf("admitted=%d + reserve=%d exceeds max=%d", admitted, reserve, m.config.MaxMemoryBytes)}
+	}
+	if reason, detail, ok := m.guard.check(); !ok {
+		m.mu.Unlock()
+		m.metrics.observeAdmissionRejected(reason)
+		return &ports.RecordingAdmissionError{Reason: reason, Detail: detail}
+	}
+	// Reserve the ID and memory budget while filesystem and subscription setup runs.
 	m.active[session.ID] = nil
+	m.admittedBytes += reserve
+	admittedNow := m.admittedBytes
 	m.mu.Unlock()
+	if m.metrics != nil {
+		m.metrics.memoryAdmittedBytes.Set(float64(admittedNow))
+	}
 
 	fail := func(err error) error {
 		m.mu.Lock()
 		delete(m.active, session.ID)
+		m.admittedBytes -= reserve
+		if m.admittedBytes < 0 {
+			m.admittedBytes = 0
+		}
+		remaining := m.admittedBytes
 		m.mu.Unlock()
+		if m.metrics != nil {
+			m.metrics.memoryAdmittedBytes.Set(float64(remaining))
+		}
 		return err
 	}
 	rolling := session.Mode == domain.SessionModeContinuous
@@ -383,7 +497,13 @@ func (m *Manager) Start(session domain.Session) error {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	subscription, err := m.packets.SubscribeLossAware(ctx, session.ID, m.config.QueueSize)
+	var subscription ports.PacketSubscription
+	var err error
+	if bp, ok := m.packets.(ports.ByteBoundedPacketPublisher); ok && m.config.QueueMaxBytes > 0 {
+		subscription, err = bp.SubscribeLossAwareBytes(ctx, session.ID, m.config.QueueSize, m.config.QueueMaxBytes)
+	} else {
+		subscription, err = m.packets.SubscribeLossAware(ctx, session.ID, m.config.QueueSize)
+	}
 	if err != nil {
 		cancel()
 		return fail(fmt.Errorf("subscribe recorder: %w", err))
@@ -391,6 +511,7 @@ func (m *Manager) Start(session domain.Session) error {
 	recorder := &sessionRecorder{
 		config:       m.config,
 		ops:          m.ops,
+		guard:        m.guard,
 		sessionDir:   sessionDir,
 		subscription: subscription,
 		context:      ctx,
@@ -432,6 +553,14 @@ func (m *Manager) Start(session domain.Session) error {
 	}
 	if err := recorder.openSegment(); err != nil {
 		cancel()
+		var breach *guardBreachError
+		if errors.As(err, &breach) {
+			m.metrics.observeAdmissionRejected(breach.reason)
+			return fail(&ports.RecordingAdmissionError{Reason: breach.reason, Detail: breach.detail})
+		}
+		if errors.Is(err, errMaxSegmentsReached) {
+			m.metrics.observeStopped("max_segments")
+		}
 		return fail(err)
 	}
 	recoveryPath := filepath.Join(sessionDir, recoveryFile)
@@ -467,12 +596,20 @@ func (m *Manager) Start(session domain.Session) error {
 		usage := recorder.usage()
 		m.mu.Lock()
 		delete(m.active, session.ID)
+		m.admittedBytes -= reserve
+		if m.admittedBytes < 0 {
+			m.admittedBytes = 0
+		}
+		remaining := m.admittedBytes
 		if recorder.rolling {
 			m.completed[session.ID] = usage
 		}
 		handler := m.onComplete
 		closing := m.closing
 		m.mu.Unlock()
+		if m.metrics != nil {
+			m.metrics.memoryAdmittedBytes.Set(float64(remaining))
+		}
 		if handler != nil && !closing {
 			handler(session.ID, recorder.finalStatus, recorder.finalError)
 		}
@@ -484,15 +621,21 @@ func (m *Manager) Start(session domain.Session) error {
 func (m *Manager) Shutdown(ctx context.Context) error {
 	m.mu.Lock()
 	m.closing = true
+	guardCancel := m.guardCancel
+	m.guardCancel = nil
 	for _, recorder := range m.active {
 		if recorder != nil {
 			recorder.cancel()
 		}
 	}
 	m.mu.Unlock()
+	if guardCancel != nil {
+		guardCancel()
+	}
 	done := make(chan struct{})
 	go func() {
 		m.wg.Wait()
+		m.guardWG.Wait()
 		close(done)
 	}()
 	select {
@@ -517,8 +660,14 @@ func (m *Manager) releaseLock() error {
 func (r *sessionRecorder) run() {
 	defer r.cancel()
 	defer func() {
-		if r.metrics != nil && r.queueDepth != 0 {
-			r.metrics.queueDepth.Sub(float64(r.queueDepth))
+		if r.metrics != nil {
+			if r.queueDepth != 0 {
+				r.metrics.queueDepth.Sub(float64(r.queueDepth))
+			}
+			if r.queueBytes != 0 {
+				r.metrics.queueRetainedBytes.Sub(float64(r.queueBytes))
+			}
+			r.clearUnsynced()
 		}
 	}()
 	flushTicker := time.NewTicker(r.config.FlushInterval)
@@ -538,6 +687,10 @@ func (r *sessionRecorder) run() {
 	for {
 		select {
 		case batch, ok := <-r.subscription.Batches:
+			if ok && r.subscription.ReleaseBytes != nil {
+				_, retained := domain.RetainedBackingBytes(batch)
+				r.subscription.ReleaseBytes(int64(retained))
+			}
 			r.observeQueue()
 			if !ok {
 				if r.context.Err() != nil {
@@ -560,31 +713,36 @@ func (r *sessionRecorder) run() {
 
 				if dropped {
 					r.metadata.Truncated = true
+					r.metrics.observeStopped("queue_overflow")
 					r.complete("PARTIAL", "recording queue overflow", true)
 				} else if incomplete {
 					r.metadata.Truncated = true
-					if incompleteReason == "" {
-						incompleteReason = "capture incomplete"
-					}
-					r.complete("PARTIAL", incompleteReason, true)
+					r.complete("PARTIAL", nonEmpty(incompleteReason, "capture incomplete"), true)
 				} else {
 					r.complete("COMPLETED", "", false)
 				}
 				return
 			}
+			if reason, detail, allowed := r.guard.check(); !allowed {
+				r.metadata.Truncated = true
+				r.metrics.observeStopped(reason)
+				r.complete("PARTIAL", (&guardBreachError{reason: reason, detail: detail}).Error(), true)
+				return
+			}
 			limitReached, err := r.writeBatch(batch)
 			if err != nil {
-				r.complete("FAILED", err.Error(), true)
+				r.completeForError(err)
 				return
 			}
 			if limitReached {
 				r.metadata.Truncated = true
+				r.metrics.observeStopped("max_session_size")
 				r.complete("TRUNCATED", "max_session_size_reached", false)
 				return
 			}
 			if r.reachedSegmentLimit() {
 				if err := r.rotate(); err != nil {
-					r.complete("FAILED", err.Error(), true)
+					r.completeForError(err)
 					return
 				}
 			}
@@ -592,24 +750,31 @@ func (r *sessionRecorder) run() {
 			markDropped()
 			droppedChannel = nil
 		case <-flushTicker.C:
+			if reason, detail, allowed := r.guard.check(); !allowed {
+				r.metadata.Truncated = true
+				r.metrics.observeStopped(reason)
+				r.complete("PARTIAL", (&guardBreachError{reason: reason, detail: detail}).Error(), true)
+				return
+			}
 			if err := r.flush(); err != nil {
-				r.complete("FAILED", err.Error(), true)
+				r.completeForError(err)
 				return
 			}
 			if !r.rolling && r.reachedSessionLimit() {
 				r.metadata.Truncated = true
+				r.metrics.observeStopped("max_session_size")
 				r.complete("TRUNCATED", "max_session_size_reached", false)
 				return
 			}
 			if r.reachedSegmentLimit() {
 				if err := r.rotate(); err != nil {
-					r.complete("FAILED", err.Error(), true)
+					r.completeForError(err)
 					return
 				}
 			}
 		case <-syncTicker.C:
 			if err := r.sync(); err != nil {
-				r.complete("FAILED", err.Error(), true)
+				r.completeForError(err)
 				return
 			}
 		case <-r.context.Done():
@@ -619,6 +784,31 @@ func (r *sessionRecorder) run() {
 	}
 }
 
+func nonEmpty(value, fallback string) string {
+	if value != "" {
+		return value
+	}
+	return fallback
+}
+
+func (r *sessionRecorder) completeForError(err error) {
+	if errors.Is(err, errMaxSegmentsReached) {
+		r.metadata.Truncated = true
+		r.metrics.observeStopped("max_segments")
+		r.complete("TRUNCATED", "max_segments_reached", false)
+		return
+	}
+	var breach *guardBreachError
+	if errors.As(err, &breach) {
+		r.metadata.Truncated = true
+		r.metrics.observeStopped(breach.reason)
+		r.complete("PARTIAL", breach.Error(), true)
+		return
+	}
+	r.metrics.observeStopped("io_error")
+	r.complete("FAILED", err.Error(), true)
+}
+
 func (r *sessionRecorder) observeQueue() {
 	if r.metrics == nil {
 		return
@@ -626,8 +816,49 @@ func (r *sessionRecorder) observeQueue() {
 	depth := len(r.subscription.Batches)
 	r.metrics.queueDepth.Add(float64(depth - r.queueDepth))
 	r.queueDepth = depth
+	if r.subscription.QueuedBytes != nil {
+		qb := r.subscription.QueuedBytes()
+		r.metrics.queueRetainedBytes.Add(float64(qb - r.queueBytes))
+		r.queueBytes = qb
+	}
 	if capacity := cap(r.subscription.Batches); capacity > 0 {
 		r.metrics.queueUsage.Observe(float64(depth) / float64(capacity))
+	}
+}
+
+func (r *sessionRecorder) observeUnsynced() {
+	if r.writer == nil {
+		r.clearUnsynced()
+		return
+	}
+	pending := r.writer.BytesWritten() - r.syncedOffset
+	if pending < 0 {
+		pending = 0
+	}
+	if pending > 0 && r.firstUnsyncedAt.IsZero() {
+		r.firstUnsyncedAt = time.Now()
+	} else if pending == 0 {
+		r.firstUnsyncedAt = time.Time{}
+	}
+	if r.metrics != nil {
+		r.metrics.unsyncedBytes.Add(float64(pending - r.unsyncedReported))
+		r.unsyncedReported = pending
+		if !r.firstUnsyncedAt.IsZero() {
+			r.metrics.unsyncedAge.Set(time.Since(r.firstUnsyncedAt).Seconds())
+		} else {
+			r.metrics.unsyncedAge.Set(0)
+		}
+	}
+}
+
+func (r *sessionRecorder) clearUnsynced() {
+	r.firstUnsyncedAt = time.Time{}
+	if r.metrics != nil {
+		if r.unsyncedReported != 0 {
+			r.metrics.unsyncedBytes.Sub(float64(r.unsyncedReported))
+			r.unsyncedReported = 0
+		}
+		r.metrics.unsyncedAge.Set(0)
 	}
 }
 
@@ -676,10 +907,17 @@ func (r *sessionRecorder) writeBatch(batch domain.PacketBatch) (limitReached boo
 			r.metrics.writeBytes.Add(float64(writtenBytes))
 		}
 	}
+	r.observeUnsynced()
 	return limitReached, nil
 }
 
 func (r *sessionRecorder) openSegment() error {
+	if r.config.MaxSegments > 0 && len(r.metadata.Segments) >= r.config.MaxSegments {
+		return errMaxSegmentsReached
+	}
+	if reason, detail, allowed := r.guard.check(); !allowed {
+		return &guardBreachError{reason: reason, detail: detail}
+	}
 	r.sequence++
 	path := filepath.Join(r.sessionDir, r.segmentName(true, false))
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640)
@@ -687,10 +925,12 @@ func (r *sessionRecorder) openSegment() error {
 		return fmt.Errorf("create recording segment: %w", err)
 	}
 	r.file = file
-	r.writer = pcapng.NewWriter(file, 4096, r.config.FlushInterval)
+	r.writer = pcapng.NewWriterWithBufferSize(file, r.config.WriteBufferSize, r.config.FlushMaxPackets, r.config.FlushInterval)
 	r.segmentStart = time.Now().UTC()
 	r.segmentPkts = 0
 	r.segmentBytes = 0
+	r.syncedOffset = 0
+	r.clearUnsynced()
 	return nil
 }
 
@@ -728,8 +968,13 @@ func (r *sessionRecorder) sync() (err error) {
 		err = r.ops.SyncFileHandle(r.file)
 		if err != nil {
 			r.metrics.observeStageError("sync")
+			return err
 		}
-		return err
+		if r.writer != nil {
+			r.syncedOffset = r.writer.BytesWritten()
+		}
+		r.clearUnsynced()
+		return nil
 	}
 	return nil
 }
@@ -803,6 +1048,13 @@ func (r *sessionRecorder) finishSegment(partial bool) (err error) {
 		clearActive()
 		r.metrics.observeStageError("sync")
 		return fmt.Errorf("sync recording segment: %w", err)
+	}
+	r.clearUnsynced()
+	if r.config.DropPageCache {
+		if advErr := r.ops.DropFilePageCache(file); advErr != nil {
+			r.metrics.observeStageError("fadvise")
+			r.logger.Warn("drop page cache hint failed after fsync", "session_id", r.metadata.SessionID, "file", filepath.Base(partPath), "error", advErr)
+		}
 	}
 	clearActive()
 	if err := r.ops.CloseFileHandle(file); err != nil {

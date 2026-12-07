@@ -113,6 +113,7 @@ func runBenchmark(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	subscriberReadDelay := flags.Duration("subscriber-read-delay", 0, "lab delay before each gRPC Recv during measured traffic; released before drain")
 	independentSubscribers := flags.Bool("independent-subscribers", false, "use a separate gRPC connection per subscriber")
 	requireIsolatedServer := flags.Bool("require-isolated-server", false, "reject other active sessions before capture, before measurement and after drain")
+	disableRecording := flags.Bool("disable-recording", false, "skip server-side PCAPNG recording for this benchmark session")
 	subscriberPCAPNGDir := flags.String("subscriber-pcapng-dir", "", "optional directory to write per-subscriber PCAPNG artifacts (marks result as artifactRun=true)")
 	snaplen := flags.Uint("snaplen", 65535, "capture snapshot length")
 	reorderWindow := flags.Duration("reorder-window", 300*time.Millisecond, "server reorder window")
@@ -187,7 +188,7 @@ func runBenchmark(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		PacketSize: *packetSize, PacketRate: *packetRate, Duration: *duration,
 		Warmup: *warmup, Settle: *settle, Drain: *drain, Subscribers: *subscribers,
 		SlowSubscriber: *slowSubscriber, SubscriberReadDelay: *subscriberReadDelay, IndependentSubscribers: *independentSubscribers, RequireIsolatedServer: *requireIsolatedServer,
-		SubscriberPCAPNGDir: *subscriberPCAPNGDir,
+		DisableRecording: *disableRecording, SubscriberPCAPNGDir: *subscriberPCAPNGDir,
 		Snaplen: uint32(*snaplen), ReorderWindow: *reorderWindow,
 		MaxLossPercent: *maxLossPercent, MaxP99Latency: *maxP99Latency,
 		Insecure: *insecure, CAFile: *caFile, TLSServerName: *tlsServerName, Token: *token,

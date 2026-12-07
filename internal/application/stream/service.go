@@ -4,6 +4,7 @@ import (
 	"container/heap"
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/quyenhl16/cap-mesh/internal/core/domain"
@@ -11,10 +12,21 @@ import (
 )
 
 type Service struct {
-	mu        sync.RWMutex
-	pipelines map[string]*pipeline
-	metrics   ports.Metrics
-	rebatch   RebatchConfig
+	mu            sync.RWMutex
+	pipelines     map[string]*pipeline
+	metrics       ports.Metrics
+	rebatch       RebatchConfig
+	onArenaDetach func()
+}
+
+var _ ports.ByteBoundedPacketPublisher = (*Service)(nil)
+
+// SetOnArenaDetach registers an optional low-overhead callback invoked each
+// time a rebatched PacketBatch is copy-detached from an oversized shared arena.
+func (s *Service) SetOnArenaDetach(fn func()) {
+	s.mu.Lock()
+	s.onArenaDetach = fn
+	s.mu.Unlock()
 }
 
 type RebatchConfig struct {
@@ -33,16 +45,19 @@ type pipeline struct {
 	lastEmitted     time.Time
 	acceptingClosed bool
 	closed          bool
-	wake        chan struct{}
-	done        chan struct{}
-	metrics     ports.Metrics
-	rebatch     RebatchConfig
+	wake            chan struct{}
+	done            chan struct{}
+	metrics         ports.Metrics
+	rebatch         RebatchConfig
+	onArenaDetach   func()
 }
 
 type subscriber struct {
 	batches          chan domain.PacketBatch
 	dropped          chan struct{}
 	disconnectOnDrop bool
+	maxBytes         int64
+	queuedBytes      atomic.Int64
 }
 
 func NewService(metrics ports.Metrics) *Service {
@@ -71,7 +86,7 @@ func (s *Service) OpenSession(id string, window time.Duration, queueSize int) er
 	if queueSize < 1 {
 		queueSize = 1
 	}
-	p := &pipeline{window: window, queueSize: queueSize, subscribers: make(map[uint64]*subscriber), wake: make(chan struct{}, 1), done: make(chan struct{}), metrics: s.metrics, rebatch: s.rebatch}
+	p := &pipeline{window: window, queueSize: queueSize, subscribers: make(map[uint64]*subscriber), wake: make(chan struct{}, 1), done: make(chan struct{}), metrics: s.metrics, rebatch: s.rebatch, onArenaDetach: s.onArenaDetach}
 	heap.Init(&p.packets)
 	s.pipelines[id] = p
 	go p.run()
@@ -107,7 +122,7 @@ func (s *Service) Publish(batch domain.PacketBatch) {
 }
 
 func (s *Service) Subscribe(ctx context.Context, sessionID string) (<-chan domain.PacketBatch, error) {
-	subscription, err := s.subscribe(ctx, sessionID, 0, false)
+	subscription, err := s.subscribe(ctx, sessionID, 0, 0, false)
 	if err != nil {
 		return nil, err
 	}
@@ -115,10 +130,14 @@ func (s *Service) Subscribe(ctx context.Context, sessionID string) (<-chan domai
 }
 
 func (s *Service) SubscribeLossAware(ctx context.Context, sessionID string, queueSize int) (ports.PacketSubscription, error) {
-	return s.subscribe(ctx, sessionID, queueSize, true)
+	return s.subscribe(ctx, sessionID, queueSize, 0, true)
 }
 
-func (s *Service) subscribe(ctx context.Context, sessionID string, queueSize int, disconnectOnDrop bool) (ports.PacketSubscription, error) {
+func (s *Service) SubscribeLossAwareBytes(ctx context.Context, sessionID string, queueSize int, maxBytes int64) (ports.PacketSubscription, error) {
+	return s.subscribe(ctx, sessionID, queueSize, maxBytes, true)
+}
+
+func (s *Service) subscribe(ctx context.Context, sessionID string, queueSize int, maxBytes int64, disconnectOnDrop bool) (ports.PacketSubscription, error) {
 	s.mu.RLock()
 	p := s.pipelines[sessionID]
 	s.mu.RUnlock()
@@ -135,7 +154,7 @@ func (s *Service) subscribe(ctx context.Context, sessionID string, queueSize int
 	}
 	id := p.nextID
 	p.nextID++
-	sub := &subscriber{batches: make(chan domain.PacketBatch, queueSize), dropped: make(chan struct{}), disconnectOnDrop: disconnectOnDrop}
+	sub := &subscriber{batches: make(chan domain.PacketBatch, queueSize), dropped: make(chan struct{}), disconnectOnDrop: disconnectOnDrop, maxBytes: maxBytes}
 	p.subscribers[id] = sub
 	p.metrics.SubscriberAdded()
 	p.mu.Unlock()
@@ -146,7 +165,27 @@ func (s *Service) subscribe(ctx context.Context, sessionID string, queueSize int
 		case <-p.done:
 		}
 	}()
-	return ports.PacketSubscription{Batches: sub.batches, Dropped: sub.dropped}, nil
+	var release func(int64)
+	var queued func() int64
+	if maxBytes > 0 {
+		release = func(n int64) {
+			if n <= 0 {
+				return
+			}
+			for {
+				cur := sub.queuedBytes.Load()
+				next := cur - n
+				if next < 0 {
+					next = 0
+				}
+				if sub.queuedBytes.CompareAndSwap(cur, next) {
+					return
+				}
+			}
+		}
+		queued = sub.queuedBytes.Load
+	}
+	return ports.PacketSubscription{Batches: sub.batches, Dropped: sub.dropped, ReleaseBytes: release, QueuedBytes: queued}, nil
 }
 
 func (s *Service) CloseSession(id string) {
@@ -232,11 +271,30 @@ func (p *pipeline) emitUntil(timestampCutoff, receivedCutoff time.Time, all bool
 			reason = "shutdown"
 		}
 		p.metrics.ObserveRebatch(len(batch.Packets), batchBytes, time.Since(batchStarted), reason)
+		detached, retainedBytes := domain.DetachIfAmplified(&batch, domain.DefaultArenaDetachRatio)
+		if detached && p.onArenaDetach != nil {
+			p.onArenaDetach()
+		}
+		retained := int64(retainedBytes)
 		fanoutStarted := time.Now()
 		deliveries := 0
 		for id, subscriber := range p.subscribers {
+			if subscriber.maxBytes > 0 && subscriber.queuedBytes.Load()+retained > subscriber.maxBytes {
+				p.metrics.SubscriberDrop(len(batch.Packets))
+				if subscriber.disconnectOnDrop {
+					close(subscriber.dropped)
+					close(subscriber.batches)
+					delete(p.subscribers, id)
+					p.metrics.SubscriberRemoved()
+					continue
+				}
+				continue
+			}
 			select {
 			case subscriber.batches <- batch:
+				if subscriber.maxBytes > 0 {
+					subscriber.queuedBytes.Add(retained)
+				}
 				deliveries++
 			default:
 				p.metrics.SubscriberDrop(len(batch.Packets))

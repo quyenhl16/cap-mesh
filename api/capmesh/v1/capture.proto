@@ -228,6 +228,8 @@ message CreateSessionRequest {
   uint32 ttl_seconds = 5;
   uint32 reorder_window_ms = 6;
   repeated CaptureTarget targets = 7;
+  bool disable_recording = 8; // Phase 5A (P5-07): skip server-side PCAPNG recording for this session
+  bool require_recording = 9; // Phase 5A (P5-01): fail-closed if admission/guard denies recording
 }
 
 message StartContinuousCaptureRequest {
@@ -379,4 +381,6 @@ message CaptureSession {
   string message = 9;
   repeated CaptureTarget targets = 10;
   string mode = 11;
+  string recording_status = 12;  // Phase 5A (P5-01): ENABLED | DISABLED_BY_REQUEST | DISABLED_CAPACITY | STOPPED_CAPACITY
+  string recording_warning = 13; // Phase 5A (P5-01): detail when recording degraded/disabled
 }

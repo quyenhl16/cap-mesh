@@ -450,14 +450,26 @@ func UnpackPacketBatch(packed *capmeshv1.PackedPacketBatch, limits TransportLimi
 		return domain.PacketBatch{}, 0, &TransportError{Kind: ErrKindPayloadMismatch, Msg: fmt.Sprintf("packed batch has %d trailing payload bytes", payloadLen-total)}
 	}
 	// Pass 2: construct domain batch with 3-index slices into shared immutable payload.
+	// Attach a single shared PayloadArena so downstream rebatch/queues can measure
+	// exact backing retention and copy-detach when small slices pin a large arena (P5-04).
 	packets := make([]domain.Packet, n)
+	var arena *domain.PayloadArena
+	if len(payload) > 0 {
+		arenaSize := cap(payload)
+		if arenaSize < len(payload) {
+			arenaSize = len(payload)
+		}
+		arena = &domain.PayloadArena{Size: arenaSize}
+	}
 	linkType := packed.GetLinkType()
 	offset := 0
 	for i := 0; i < n; i++ {
 		capLen := int(capturedLengths[i])
 		var data []byte
+		var pktArena *domain.PayloadArena
 		if capLen > 0 {
 			data = payload[offset : offset+capLen : offset+capLen]
+			pktArena = arena
 		}
 		offset += capLen
 		packets[i] = domain.Packet{
@@ -467,6 +479,7 @@ func UnpackPacketBatch(packed *capmeshv1.PackedPacketBatch, limits TransportLimi
 			LinkType:       linkType,
 			SequenceNumber: sequenceNumbers[i],
 			Data:           data,
+			Arena:          pktArena,
 		}
 	}
 	return domain.PacketBatch{

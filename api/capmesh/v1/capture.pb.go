@@ -1820,6 +1820,8 @@ type CreateSessionRequest struct {
 	TtlSeconds       uint32                 `protobuf:"varint,5,opt,name=ttl_seconds,json=ttlSeconds,proto3" json:"ttl_seconds,omitempty"`
 	ReorderWindowMs  uint32                 `protobuf:"varint,6,opt,name=reorder_window_ms,json=reorderWindowMs,proto3" json:"reorder_window_ms,omitempty"`
 	Targets          []*CaptureTarget       `protobuf:"bytes,7,rep,name=targets,proto3" json:"targets,omitempty"`
+	DisableRecording bool                   `protobuf:"varint,8,opt,name=disable_recording,json=disableRecording,proto3" json:"disable_recording,omitempty"` // Phase 5A (P5-07): skip server-side PCAPNG recording for this session
+	RequireRecording bool                   `protobuf:"varint,9,opt,name=require_recording,json=requireRecording,proto3" json:"require_recording,omitempty"` // Phase 5A (P5-01): fail-closed if admission/guard denies recording
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -1901,6 +1903,20 @@ func (x *CreateSessionRequest) GetTargets() []*CaptureTarget {
 		return x.Targets
 	}
 	return nil
+}
+
+func (x *CreateSessionRequest) GetDisableRecording() bool {
+	if x != nil {
+		return x.DisableRecording
+	}
+	return false
+}
+
+func (x *CreateSessionRequest) GetRequireRecording() bool {
+	if x != nil {
+		return x.RequireRecording
+	}
+	return false
 }
 
 type StartContinuousCaptureRequest struct {
@@ -3452,6 +3468,8 @@ type CaptureSession struct {
 	Message          string                 `protobuf:"bytes,9,opt,name=message,proto3" json:"message,omitempty"`
 	Targets          []*CaptureTarget       `protobuf:"bytes,10,rep,name=targets,proto3" json:"targets,omitempty"`
 	Mode             string                 `protobuf:"bytes,11,opt,name=mode,proto3" json:"mode,omitempty"`
+	RecordingStatus  string                 `protobuf:"bytes,12,opt,name=recording_status,json=recordingStatus,proto3" json:"recording_status,omitempty"`    // Phase 5A (P5-01): ENABLED | DISABLED_BY_REQUEST | DISABLED_CAPACITY | STOPPED_CAPACITY
+	RecordingWarning string                 `protobuf:"bytes,13,opt,name=recording_warning,json=recordingWarning,proto3" json:"recording_warning,omitempty"` // Phase 5A (P5-01): detail when recording degraded/disabled
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -3559,6 +3577,20 @@ func (x *CaptureSession) GetTargets() []*CaptureTarget {
 func (x *CaptureSession) GetMode() string {
 	if x != nil {
 		return x.Mode
+	}
+	return ""
+}
+
+func (x *CaptureSession) GetRecordingStatus() string {
+	if x != nil {
+		return x.RecordingStatus
+	}
+	return ""
+}
+
+func (x *CaptureSession) GetRecordingWarning() string {
+	if x != nil {
+		return x.RecordingWarning
 	}
 	return ""
 }
@@ -3737,7 +3769,7 @@ const file_api_capmesh_v1_capture_proto_rawDesc = "" +
 	"\x0foriginal_length\x18\x03 \x01(\rR\x0eoriginalLength\x12\x1b\n" +
 	"\tlink_type\x18\x04 \x01(\rR\blinkType\x12'\n" +
 	"\x0fsequence_number\x18\x05 \x01(\x04R\x0esequenceNumber\x12\x12\n" +
-	"\x04data\x18\x06 \x01(\fR\x04data\"\x8d\x02\n" +
+	"\x04data\x18\x06 \x01(\fR\x04data\"\xe7\x02\n" +
 	"\x14CreateSessionRequest\x12\x14\n" +
 	"\x05nodes\x18\x01 \x03(\tR\x05nodes\x12+\n" +
 	"\x11logical_interface\x18\x02 \x01(\tR\x10logicalInterface\x12\x16\n" +
@@ -3746,7 +3778,9 @@ const file_api_capmesh_v1_capture_proto_rawDesc = "" +
 	"\vttl_seconds\x18\x05 \x01(\rR\n" +
 	"ttlSeconds\x12*\n" +
 	"\x11reorder_window_ms\x18\x06 \x01(\rR\x0freorderWindowMs\x123\n" +
-	"\atargets\x18\a \x03(\v2\x19.capmesh.v1.CaptureTargetR\atargets\"\xb2\x01\n" +
+	"\atargets\x18\a \x03(\v2\x19.capmesh.v1.CaptureTargetR\atargets\x12+\n" +
+	"\x11disable_recording\x18\b \x01(\bR\x10disableRecording\x12+\n" +
+	"\x11require_recording\x18\t \x01(\bR\x10requireRecording\"\xb2\x01\n" +
 	"\x1dStartContinuousCaptureRequest\x123\n" +
 	"\atargets\x18\x01 \x03(\v2\x19.capmesh.v1.CaptureTargetR\atargets\x12\x16\n" +
 	"\x06filter\x18\x02 \x01(\tR\x06filter\x12\x18\n" +
@@ -3864,7 +3898,7 @@ const file_api_capmesh_v1_capture_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\"5\n" +
 	"\x14StreamPacketsRequest\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"\xd8\x02\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\"\xb0\x03\n" +
 	"\x0eCaptureSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05nodes\x18\x02 \x03(\tR\x05nodes\x12+\n" +
@@ -3877,7 +3911,9 @@ const file_api_capmesh_v1_capture_proto_rawDesc = "" +
 	"\amessage\x18\t \x01(\tR\amessage\x123\n" +
 	"\atargets\x18\n" +
 	" \x03(\v2\x19.capmesh.v1.CaptureTargetR\atargets\x12\x12\n" +
-	"\x04mode\x18\v \x01(\tR\x04mode2\xa2\x01\n" +
+	"\x04mode\x18\v \x01(\tR\x04mode\x12)\n" +
+	"\x10recording_status\x18\f \x01(\tR\x0frecordingStatus\x12+\n" +
+	"\x11recording_warning\x18\r \x01(\tR\x10recordingWarning2\xa2\x01\n" +
 	"\fAgentService\x12A\n" +
 	"\aConnect\x12\x18.capmesh.v1.AgentMessage\x1a\x18.capmesh.v1.AgentCommand(\x010\x01\x12O\n" +
 	"\vConnectData\x12\x1d.capmesh.v1.DataClientMessage\x1a\x1d.capmesh.v1.DataServerMessage(\x010\x012\x95\n" +

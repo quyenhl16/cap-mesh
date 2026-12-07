@@ -55,3 +55,20 @@ func DropPageCache(file *os.File) error {
 	}
 	return unix.Fadvise(int(file.Fd()), 0, 0, unix.FADV_DONTNEED)
 }
+
+// StatFS returns available bytes and free inodes for dir's mounted filesystem.
+func StatFS(dir string) (FSStats, error) {
+	var st unix.Statfs_t
+	if err := unix.Statfs(dir, &st); err != nil {
+		return FSStats{}, err
+	}
+	bsize := uint64(st.Bsize)
+	if st.Bsize < 0 {
+		bsize = 0
+	}
+	return FSStats{
+		FreeBytes:       st.Bavail * bsize,
+		FreeInodes:      st.Ffree,
+		InodesSupported: st.Files > 0,
+	}, nil
+}

@@ -51,3 +51,20 @@ func unlockFile(file *os.File) error {
 func DropPageCache(*os.File) error {
 	return nil
 }
+
+// StatFS returns available free bytes for the caller on Windows. POSIX inode
+// counts are not exposed (InodesSupported == false).
+func StatFS(dir string) (FSStats, error) {
+	ptr, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return FSStats{}, err
+	}
+	var freeAvail, totalBytes, totalFree uint64
+	if err := windows.GetDiskFreeSpaceEx(ptr, &freeAvail, &totalBytes, &totalFree); err != nil {
+		return FSStats{}, err
+	}
+	return FSStats{
+		FreeBytes:       freeAvail,
+		InodesSupported: false,
+	}, nil
+}
