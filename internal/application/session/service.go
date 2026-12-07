@@ -339,8 +339,11 @@ func (s *Service) Stop(ctx context.Context, id string) (domain.Session, error) {
 		}
 		return s.repository.Get(ctx, id)
 	}
-	if err := s.setDesiredState(id, "STOPPED"); err != nil {
-		return domain.Session{}, fmt.Errorf("persist stopped state: %w", err)
+	if session.RecordingStatus != domain.RecordingStatusDisabledByRequest &&
+		session.RecordingStatus != domain.RecordingStatusDisabledCapacity {
+		if err := s.setDesiredState(id, "STOPPED"); err != nil {
+			return domain.Session{}, fmt.Errorf("persist stopped state: %w", err)
+		}
 	}
 	if err := session.Transition(domain.SessionStopping); err != nil {
 		return domain.Session{}, err

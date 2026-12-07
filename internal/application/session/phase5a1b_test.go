@@ -14,10 +14,27 @@ import (
 )
 
 type admissionFakeRecorder struct {
-	capacityErr error
-	startErr    error
-	started     bool
-	checkedCap  bool
+	capacityErr     error
+	startErr        error
+	started         bool
+	checkedCap      bool
+	desiredStateErr error
+	desiredStates   map[string]string
+}
+
+func (r *admissionFakeRecorder) RecoverableSessions() ([]domain.Session, error) {
+	return nil, nil
+}
+
+func (r *admissionFakeRecorder) SetSessionDesiredState(id, state string) error {
+	if r.desiredStateErr != nil {
+		return r.desiredStateErr
+	}
+	if r.desiredStates == nil {
+		r.desiredStates = make(map[string]string)
+	}
+	r.desiredStates[id] = state
+	return nil
 }
 
 func (r *admissionFakeRecorder) Start(domain.Session) error {
@@ -156,6 +173,72 @@ func TestPhase5A_CreateSessionRecordingAdmissionContracts(t *testing.T) {
 		}
 		if sess.RecordingStatus != domain.RecordingStatusEnabled {
 			t.Fatalf("RecordingStatus = %q, want ENABLED", sess.RecordingStatus)
+		}
+	})
+}
+
+func TestPhase5A_StopLiveOnlySessionsWithoutRecoveryMetadata(t *testing.T) {
+	newSvc := func(rec ports.CaptureRecorder) *Service {
+		agents := &admissionFakeAgents{nodes: []string{"node-1"}}
+		packets := appstream.NewService(metricadapter.Noop{})
+		return NewService(memory.NewSessionRepository(), agents, packets, rec, 16)
+	}
+	baseInput := func() CreateInput {
+		return CreateInput{
+			Nodes:            []string{"node-1"},
+			LogicalInterface: "A",
+			Snaplen:          256,
+			TTL:              time.Minute,
+		}
+	}
+
+	t.Run("stop_succeeds_for_disabled_by_request", func(t *testing.T) {
+		rec := &admissionFakeRecorder{desiredStateErr: ports.ErrNotFound}
+		svc := newSvc(rec)
+		in := baseInput()
+		in.DisableRecording = true
+		sess, err := svc.Create(context.Background(), in)
+		if err != nil {
+			t.Fatalf("Create failed: %v", err)
+		}
+		stopped, err := svc.Stop(context.Background(), sess.ID)
+		if err != nil {
+			t.Fatalf("Stop failed for DISABLED_BY_REQUEST session: %v", err)
+		}
+		if stopped.Status != domain.SessionStopped {
+			t.Fatalf("Status = %q, want STOPPED", stopped.Status)
+		}
+	})
+
+	t.Run("stop_succeeds_for_disabled_capacity", func(t *testing.T) {
+		rec := &admissionFakeRecorder{
+			startErr:        &ports.RecordingAdmissionError{Reason: "memory_budget", Detail: "full"},
+			desiredStateErr: ports.ErrNotFound,
+		}
+		svc := newSvc(rec)
+		sess, err := svc.Create(context.Background(), baseInput())
+		if err != nil {
+			t.Fatalf("Create failed: %v", err)
+		}
+		stopped, err := svc.Stop(context.Background(), sess.ID)
+		if err != nil {
+			t.Fatalf("Stop failed for DISABLED_CAPACITY session: %v", err)
+		}
+		if stopped.Status != domain.SessionStopped {
+			t.Fatalf("Status = %q, want STOPPED", stopped.Status)
+		}
+	})
+
+	t.Run("stop_propagates_recovery_error_for_enabled_session", func(t *testing.T) {
+		wantErr := errors.New("disk io error")
+		rec := &admissionFakeRecorder{desiredStateErr: wantErr}
+		svc := newSvc(rec)
+		sess, err := svc.Create(context.Background(), baseInput())
+		if err != nil {
+			t.Fatalf("Create failed: %v", err)
+		}
+		if _, err := svc.Stop(context.Background(), sess.ID); !errors.Is(err, wantErr) {
+			t.Fatalf("Stop err = %v, want %v", err, wantErr)
 		}
 	})
 }
