@@ -65,7 +65,7 @@ func main() {
 	recordFlushMaxPackets := flag.Int("record-flush-max-packets", 4096, "maximum packets written before flushing PCAPNG writer buffers")
 	recordFlushInterval := flag.Duration("record-flush-interval", time.Second, "maximum interval before flushing PCAPNG writer buffers")
 	recordSyncInterval := flag.Duration("record-sync-interval", 10*time.Second, "periodic fsync interval for active recording segments")
-	recordDropPageCache := flag.Bool("record-drop-page-cache", false, "call posix_fadvise(FADV_DONTNEED) on Linux after fsync during segment finalize")
+	recordDropPageCache := flag.Bool("record-drop-page-cache", true, "call posix_fadvise(FADV_DONTNEED) on Linux after fsync during segment finalize")
 	recordMaxActiveSessions := flag.Int("record-max-active-sessions", 8, "maximum concurrent active capture recordings; 0 disables the limit")
 	recordMaxMemory := flag.String("record-max-memory-bytes", "128MiB", "conservative memory admission budget across active recordings; 0 disables the limit")
 	recordQueueMaxBytes := flag.String("record-queue-max-bytes", "64MiB", "maximum retained backing bytes per recording queue; 0 disables byte capping")
